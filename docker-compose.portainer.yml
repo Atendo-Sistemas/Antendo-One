@@ -10,6 +10,11 @@ version: '3.8'
 # 4. Defina DB_PASSWORD, JWT_SECRET e CONFIG_ENCRYPTION_KEY em "Environment variables".
 #    Mantenha CONFIG_ENCRYPTION_KEY estável para continuar lendo configurações protegidas.
 # 5. Clique em "Deploy the stack". O banco e as tabelas serão criados sozinhos!
+#
+# ATENÇÃO: esta é uma stack alternativa de instalação. A produção real roda
+# em Docker Swarm atrás do Traefik (serviço elolog_app, imagem própria
+# elolog-app:deploy-*), com Docker secrets e bind mount de backup — ver
+# ops/PRODUCAO-ATUAL.md. Não use este arquivo para "recriar" a produção.
 # ==============================================================================
 
 services:
