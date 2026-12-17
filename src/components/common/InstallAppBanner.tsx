@@ -96,7 +96,7 @@ export const InstallAppBanner: React.FC = () => {
             </p>
           ) : (
             <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Tenha o Atendo One na tela inicial, abrindo como aplicativo e recebendo avisos de frete.
+              Tenha o Atendo One na tela inicial, abrindo como aplicativo. Avisos de frete exigem conta, vínculo com a empresa e consentimento.
             </p>
           )}
           <div className="mt-3 flex items-center gap-2">

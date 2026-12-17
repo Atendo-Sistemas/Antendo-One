@@ -180,6 +180,8 @@ export interface Tenant {
   asaasSubscriptionId?: string;
   billingStatus?: 'PENDING' | 'ACTIVE' | 'OVERDUE' | 'INACTIVE' | 'CANCELED';
   billingCycle?: string;
+  trialStartedAt?: string;
+  trialEndsAt?: string;
   billingNextDueDate?: string;
   notificationPlan?: NotificationModulePlan;
   notificationBillingStatus?: NotificationBillingStatus;
@@ -861,6 +863,7 @@ export interface PlanConfig {
   maxUsers: number;
   maxDrivers: number;
   isActive: boolean;
+  ownWhatsAppIncluded?: boolean;
 }
 
 export type NotificationModulePlan = 'SAAS_FREE' | 'OWN_NUMBER';
@@ -875,6 +878,8 @@ export interface NotificationModuleConfig {
   ownNumberMonthlyPrice: number;
   assistedActivationPrice: number;
   extraNumberMonthlyPrice: number;
+  includedMessagesMonthly?: number;
+  extraMessagePrice?: number;
 }
 
 export interface NotificationModuleStatus {
@@ -1035,6 +1040,7 @@ export interface SaaSGlobalConfig {
   minDriverAge: number;
   otpExpirationMinutes: number;
   allowSelfRegistration: boolean;
+  pricingVersion?: string;
   showDemoSwitcher?: boolean;
   plans: PlanConfig[];
   layout?: SaaSLayoutConfig;

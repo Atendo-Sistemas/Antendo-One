@@ -37,6 +37,7 @@ import { defaultNotificationTemplates } from './notificationDefaults';
 import { publicSeoPages, publicSeoPosts } from './publicContentDefaults';
 import { publicCommercialPages } from './publicCommercialDefaults';
 import { sqlAdapter } from './db/sqlAdapter';
+import { PRICING_VERSION, planCatalog, DEFAULT_NOTIFICATION_MODULE } from '../src/plans';
 
 const WHATSAPP_SECRET_ID = 'whatsapp-global';
 const WHATSAPP_TENANT_SECRET_PREFIX = 'whatsapp-tenant:';
@@ -175,28 +176,16 @@ class DatabaseStore {
   saasGlobalConfig: SaaSGlobalConfig = {
     systemName: 'Atendo One',
     supportPhone: '',
-    supportEmail: 'contato@elolog.com.br',
+    supportEmail: 'contato@atendo.log.br',
     defaultCommissionPercent: 12,
     requireChecklistPhotos: true,
     minDriverAge: 18,
     otpExpirationMinutes: 5,
     allowSelfRegistration: true,
     showDemoSwitcher: false,
-    plans: [
-      { id: 'BASICO', name: 'Plano Básico', price: 299, maxFreightsMonthly: 50, maxUsers: 3, maxDrivers: 5, isActive: true },
-      { id: 'PROFISSIONAL', name: 'Plano Profissional', price: 599, maxFreightsMonthly: 150, maxUsers: 10, maxDrivers: 30, isActive: true },
-      { id: 'EMPRESARIAL', name: 'Plano Empresarial', price: 1499, maxFreightsMonthly: 9999, maxUsers: 50, maxDrivers: 200, isActive: true }
-    ],
-    notificationModule: {
-      enabled: true,
-      freePlanName: 'WhatsApp SaaS — Gratuito',
-      freePlanDescription: 'Notificações usando o telefone oficial da plataforma.',
-      ownNumberPlanName: 'WhatsApp Próprio da Empresa',
-      ownNumberPlanDescription: 'Notificações usando o número e canal WhatsApp da empresa.',
-      ownNumberMonthlyPrice: 89.90,
-      assistedActivationPrice: 149.90,
-      extraNumberMonthlyPrice: 29.90
-    },
+    pricingVersion: PRICING_VERSION,
+    plans: planCatalog(),
+    notificationModule: { ...DEFAULT_NOTIFICATION_MODULE },
     backupNotifications: {
       enabled: true,
       whatsappEnabled: false,
@@ -770,6 +759,35 @@ class DatabaseStore {
           if (layout[key] === legacy) { layout[key] = current; brandingChanged = true; }
         }
         if (brandingChanged) { this.saasGlobalConfig.layout = layout; await this.persistNow(); }
+        // Tabela de preços 2026-12-17 (decisão do dono): atualiza só o
+        // CATÁLOGO para novas contratações e os textos da home. Tenants e
+        // assinaturas existentes não são tocados. O marcador evita reverter
+        // edições futuras feitas pelo super admin no painel.
+        if (this.saasGlobalConfig.pricingVersion !== PRICING_VERSION) {
+          this.saasGlobalConfig.plans = planCatalog();
+          this.saasGlobalConfig.notificationModule = {
+            ...DEFAULT_NOTIFICATION_MODULE,
+            ...(this.saasGlobalConfig.notificationModule || {}),
+            freePlanName: DEFAULT_NOTIFICATION_MODULE.freePlanName,
+            freePlanDescription: DEFAULT_NOTIFICATION_MODULE.freePlanDescription,
+            ownNumberPlanDescription: DEFAULT_NOTIFICATION_MODULE.ownNumberPlanDescription,
+            ownNumberMonthlyPrice: 89.90,
+            assistedActivationPrice: 149.90,
+            extraNumberMonthlyPrice: 29.90,
+            includedMessagesMonthly: 1000,
+            extraMessagePrice: 0.10
+          };
+          if (!this.saasGlobalConfig.supportEmail || this.saasGlobalConfig.supportEmail === 'contato@elolog.com.br') {
+            this.saasGlobalConfig.supportEmail = 'contato@atendo.log.br';
+          }
+          const homeLayout: any = this.saasGlobalConfig.layout || {};
+          const falseClaims = /embarcador|sem conex|offline/i;
+          if (falseClaims.test(String(homeLayout.homeSubtitle || ''))) homeLayout.homeSubtitle = 'O Atendo One conecta transportadoras, equipes e motoristas com segurança. Publique fretes, controle sua frota, execute checklists eletrônicos e acompanhe toda a operação em um só lugar.';
+          if (String(homeLayout.homeTitleAccent || '').trim().toLowerCase() === 'tempo real') homeLayout.homeTitleAccent = 'um só lugar';
+          this.saasGlobalConfig.layout = homeLayout;
+          this.saasGlobalConfig.pricingVersion = PRICING_VERSION;
+          await this.persistNow();
+        }
       }
       await this.hydrateSecureEmailConfig();
       await this.hydrateSecureAsaasConfig();

@@ -4,6 +4,7 @@ import { api, setAuthSession, setAuthToken } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useSaaS } from '../../context/SaaSContext';
 import { ThemeToggle } from './ThemeToggle';
+import { CANONICAL_PLANS, TRIAL_DAYS, cyclePrice } from '../../plans';
 
 import { TermsOfUse } from './TermsOfUse';
 import { PrivacyPolicy } from './PrivacyPolicy';
@@ -55,8 +56,11 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const logoName = 'Atendo One';
   const homeBadge = config?.layout?.homeBadgeText || 'Gestão completa para sua operação de transporte';
   const homeTitle = config?.layout?.homeTitle || 'Gestão e Publicação de Fretes em';
-  const homeTitleAccent = config?.layout?.homeTitleAccent || 'Tempo Real';
-  const homeSubtitle = config?.layout?.homeSubtitle || 'O Atendo One conecta transportadoras, equipes e motoristas com segurança. Publique fretes, controle sua frota, execute checklists eletrônicos e acompanhe toda a operação em um só lugar.';
+  const homeTitleAccent = (config?.layout?.homeTitleAccent && config.layout.homeTitleAccent.trim().toLowerCase() !== 'tempo real') ? config.layout.homeTitleAccent : 'um só lugar';
+  const rawHomeSubtitle = config?.layout?.homeSubtitle || '';
+  const homeSubtitle = /embarcador|sem conex|offline/i.test(rawHomeSubtitle) || !rawHomeSubtitle
+    ? 'O Atendo One conecta transportadoras, equipes e motoristas com segurança. Publique fretes, controle sua frota, execute checklists eletrônicos e acompanhe toda a operação em um só lugar.'
+    : rawHomeSubtitle;
 
   useEffect(() => {
     const seo = config?.seo;
@@ -96,6 +100,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const [regError, setRegError] = useState('');
   const [regStep, setRegStep] = useState<'form' | 'verify' | 'success'>('form');
   const [regOtpCode, setRegOtpCode] = useState('');
+  const [regPlanId, setRegPlanId] = useState<string>('BASICO');
 
   // Contact Form States
   const [contactName, setContactName] = useState('');
@@ -103,7 +108,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const [contactMessage, setContactMessage] = useState('');
   const [contactSuccess, setContactSuccess] = useState(false);
   const [contactError, setContactError] = useState('');
-  const supportEmail = String(config?.supportEmail || '').trim();
+  const supportEmail = String(config?.supportEmail || '').trim() === 'contato@elolog.com.br' || !String(config?.supportEmail || '').trim() ? 'contato@atendo.log.br' : String(config?.supportEmail).trim();
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState('');
   const [showDemoProfiles, setShowDemoProfiles] = useState(false);
@@ -121,6 +126,10 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
     return () => clearInterval(interval);
   }, [loginTimerActive, loginTimer]);
 
+  const openRegister = (planId?: string) => {
+    if (planId) setRegPlanId(planId);
+    setRegStep('form'); setRegError(''); setActiveSubTab('cadastro');
+  };
   const openDemoChooser = () => {
     if (demoLoading) return;
     setDemoError('');
@@ -285,7 +294,8 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
         phone: regPhone,
         password: regPassword,
         termsAccepted: regTermsAccepted,
-        privacyAccepted: regPrivacyAccepted
+        privacyAccepted: regPrivacyAccepted,
+        planId: regPlanId
       });
 
       setRegStep('verify');
@@ -371,7 +381,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               >
                 Início
               </button>
-              <a href="/vitrine-fretes" className="px-4 py-2 rounded-lg text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50">Fretes disponíveis</a>
+              <a href="/vitrine-fretes" className="px-4 py-2 rounded-lg text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50">Vitrine de fretes</a>
               <button
                 onClick={() => setActiveSubTab('contato')}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -441,7 +451,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
 
           {/* Mobile: segunda linha do header com Fretes e Demonstração */}
           <div className="flex gap-2 pb-3 sm:hidden">
-            <a href="/vitrine-fretes" className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700" aria-label="Ver fretes disponíveis">Fretes disponíveis</a>
+            <a href="/vitrine-fretes" className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700" aria-label="Ver fretes disponíveis">Vitrine de fretes</a>
             <button
               onClick={openDemoChooser}
               disabled={demoLoading}
@@ -460,7 +470,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300">Demonstração pública</p>
                 <h2 id="demo-profile-title" className="mt-2 text-2xl font-black tracking-tight text-slate-900 dark:text-white">Escolha uma função para experimentar</h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">Todos os perfis usam dados fictícios da mesma empresa demo. Você poderá navegar e testar a experiência, mas nenhuma alteração será salva.</p>
+                <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">Todos os perfis usam dados fictícios da mesma empresa demo, em modo somente leitura: você navega e conhece as telas, mas nenhuma alteração é salva.</p>
               </div>
               <button type="button" onClick={() => setShowDemoProfiles(false)} disabled={demoLoading} className="flex min-h-11 items-center rounded-xl px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800" aria-label="Fechar escolha de perfil">Fechar</button>
             </div>
@@ -514,7 +524,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   </div>
                   <div>
                     <h4 className="font-semibold text-slate-900 dark:text-white text-sm">Operação segura e organizada</h4>
-                    <p className="text-xs text-slate-500">Cada empresa visualiza apenas seus próprios dados, usuários e operações.</p>
+                    <p className="text-xs text-slate-500">Cada empresa visualiza apenas seus próprios dados, usuários e operações. Só vai para a vitrine pública o frete que a empresa escolher publicar, sem valor nem endereço exato.</p>
                   </div>
                 </div>
 
@@ -524,7 +534,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   </div>
                   <div>
                     <h4 className="font-semibold text-slate-900 dark:text-white text-sm">Checklists de Trânsito</h4>
-                    <p className="text-xs text-slate-500">Formulários eletrônicos para inspeções em tempo real.</p>
+                    <p className="text-xs text-slate-500">Formulários eletrônicos de inspeção com registro e fotos da viagem.</p>
                   </div>
                 </div>
               </div>
@@ -554,7 +564,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                 </button>
               </div>
               {demoError && <p className="mt-3 text-sm font-medium text-rose-600" role="alert">{demoError}</p>}
-              <p className="mt-3 text-xs text-slate-500">A demonstração usa dados fictícios e não permite acessar configurações, credenciais ou pagamentos.</p>
+              <p className="mt-3 text-xs text-slate-500">A demonstração é somente leitura, usa dados fictícios e não permite acessar configurações, credenciais ou pagamentos.</p>
             </div>
 
             <div className="lg:col-span-5 relative">
@@ -612,35 +622,40 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
             <div className="text-center max-w-2xl mx-auto">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-600">Planos comerciais</p>
               <h2 id="planos-comerciais" className="mt-2 text-2xl md:text-3xl font-black text-slate-900 dark:text-white">Escolha a estrutura ideal para sua operação</h2>
-              <p className="mt-3 text-slate-600 dark:text-slate-300">Planos transparentes para organizar fretes, equipes e notificações, com contratação do WhatsApp próprio quando sua empresa precisar.</p>
+              <p className="mt-3 text-slate-600 dark:text-slate-300">Teste grátis de {TRIAL_DAYS} dias sem cartão, após a aprovação do cadastro. Sem fidelidade: cancele quando quiser e seus dados não são apagados ao fim do teste. No plano anual, 20% de desconto.</p>
+              <p className="mt-2 text-sm text-slate-500">O Atendo One organiza a operação e <strong>não emite CT-e/MDF-e</strong>: ele trabalha junto com o emissor fiscal que sua empresa já usa.</p>
             </div>
             <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {(config?.plans || []).filter(plan => plan.isActive).map(plan => (
+              {(config?.plans?.length ? config.plans : CANONICAL_PLANS).filter(plan => plan.isActive).map(plan => (
                 <div key={plan.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                   <h3 className="font-extrabold text-slate-900 dark:text-white">{plan.name}</h3>
                   <p className="mt-3 text-3xl font-black text-emerald-700 dark:text-emerald-400">R$ {Number(plan.price).toFixed(2).replace('.', ',')}<span className="text-xs font-semibold text-slate-500">/mês</span></p>
-                  <p className="mt-3 text-sm text-slate-500">Até {plan.maxUsers} usuários, {plan.maxDrivers} motoristas e {plan.maxFreightsMonthly} fretes por mês.</p>
-                  <button type="button" onClick={() => { setRegStep('form'); setRegError(''); setActiveSubTab('cadastro'); }} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Cadastrar empresa</button>
+                  <p className="mt-3 text-sm text-slate-500">Até {plan.maxUsers} usuários, {plan.maxDrivers} motoristas e {plan.maxFreightsMonthly >= 9999 ? '9.999' : plan.maxFreightsMonthly} fretes por mês.</p>
+                  <p className="mt-1 text-xs text-slate-500">Anual: R$ {cyclePrice(Number(plan.price), 'YEARLY').toFixed(2).replace('.', ',')} (20% de desconto).</p>
+                  <p className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="w-4 h-4" /> {plan.ownWhatsAppIncluded ? 'WhatsApp número próprio incluído' : 'WhatsApp da plataforma incluído na mensalidade'}</p>
+                  <button type="button" onClick={() => openRegister(plan.id)} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Começar teste de {TRIAL_DAYS} dias</button>
                 </div>
               ))}
             </div>
             {config?.notificationModule?.enabled !== false && (
               <div className="mt-6 grid gap-4 md:grid-cols-2">
                 <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-5">
-                  <div className="flex items-center justify-between gap-3"><h3 className="font-extrabold text-emerald-900 dark:text-emerald-200">{config?.notificationModule?.freePlanName || 'WhatsApp SaaS — Gratuito'}</h3><span className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-black uppercase text-white">Grátis</span></div>
-                  <p className="mt-3 text-sm text-emerald-900/80 dark:text-emerald-200/80">{config?.notificationModule?.freePlanDescription || 'Notificações usando o telefone oficial da plataforma.'}</p>
-                  <p className="mt-4 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="w-4 h-4" /> Ativação inicial incluída</p>
+                  <div className="flex items-center justify-between gap-3"><h3 className="font-extrabold text-emerald-900 dark:text-emerald-200">{config?.notificationModule?.freePlanName || 'WhatsApp da Plataforma'}</h3><span className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-black uppercase text-white">Incluído na mensalidade</span></div>
+                  <p className="mt-3 text-sm text-emerald-900/80 dark:text-emerald-200/80">{config?.notificationModule?.freePlanDescription || 'Notificações pelo número oficial da plataforma, incluídas na mensalidade, sem custo adicional.'}</p>
+                  <p className="mt-3 text-xs text-emerald-900/80 dark:text-emerald-200/80">Alerta de frete novo para motoristas vinculados que aceitaram receber, num raio de 50 km da coleta, entre 6h e 22h, com teto diário por motorista.</p>
+                  <p className="mt-4 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="w-4 h-4" /> Sem custo adicional</p>
                   <button type="button" onClick={() => { setRegStep('form'); setRegError(''); setActiveSubTab('cadastro'); }} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Cadastrar empresa</button>
                 </div>
                 <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/20 p-5">
                   <div className="flex items-center justify-between gap-3"><h3 className="font-extrabold text-indigo-900 dark:text-indigo-200">{config?.notificationModule?.ownNumberPlanName || 'WhatsApp Próprio da Empresa'}</h3><span className="text-2xl font-black text-indigo-700 dark:text-indigo-300">R$ {Number(config?.notificationModule?.ownNumberMonthlyPrice ?? 89.90).toFixed(2).replace('.', ',')}<span className="text-xs font-semibold">/mês</span></span></div>
-                  <p className="mt-3 text-sm text-indigo-900/80 dark:text-indigo-200/80">{config?.notificationModule?.ownNumberPlanDescription || 'Notificações usando o número e canal WhatsApp da empresa.'}</p>
-                  <p className="mt-4 flex items-center gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-300"><CheckCircle2 className="w-4 h-4" /> Cobrança recorrente pelo Asaas</p>
+                  <p className="mt-3 text-sm text-indigo-900/80 dark:text-indigo-200/80">{config?.notificationModule?.ownNumberPlanDescription || 'Notificações usando o número e canal WhatsApp da empresa. Incluído nos planos Profissional e Empresarial.'}</p>
+                  <p className="mt-3 text-xs text-indigo-900/80 dark:text-indigo-200/80">Módulo avulso: franquia de {(config?.notificationModule?.includedMessagesMonthly ?? 1000).toLocaleString('pt-BR')} mensagens/mês incluídas; excedente a R$ {Number(config?.notificationModule?.extraMessagePrice ?? 0.10).toFixed(2).replace('.', ',')} por mensagem. Ativação assistida R$ {Number(config?.notificationModule?.assistedActivationPrice ?? 149.90).toFixed(2).replace('.', ',')} (uma vez) e número extra R$ {Number(config?.notificationModule?.extraNumberMonthlyPrice ?? 29.90).toFixed(2).replace('.', ',')}/mês, contratados com o comercial.</p>
+                  <p className="mt-4 flex items-center gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-300"><CheckCircle2 className="w-4 h-4" /> Incluído no Profissional e no Empresarial</p>
                   <button type="button" onClick={() => { setRegStep('form'); setRegError(''); setActiveSubTab('cadastro'); }} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 cursor-pointer">Cadastrar empresa</button>
                 </div>
               </div>
             )}
-            <p className="mt-4 text-center text-[11px] text-slate-500">A ativação assistida e os números adicionais podem ser contratados conforme a configuração comercial do SaaS. A disponibilidade depende da configuração do administrador.</p>
+            <p className="mt-4 text-center text-[11px] text-slate-500">Após o teste, a mensalidade é cobrada de forma recorrente pela forma de pagamento combinada na ativação. Ativação assistida e números adicionais são contratados com o comercial pelo e-mail {supportEmail}.</p>
           </section>
         )}
 
@@ -674,7 +689,8 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                 <div className="mt-4 divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                   <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">O que é gestão de fretes?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">É a organização das etapas de cadastro, publicação, aceite, acompanhamento e encerramento de uma oportunidade de transporte.</p></details>
                   <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">Quem pode usar o Atendo One?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Transportadoras, equipes operacionais e motoristas podem usar os recursos conforme seus perfis e permissões.</p></details>
-                  <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">Como começar?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Cadastre a empresa, organize os usuários autorizados e comece com um fluxo padronizado de publicação e acompanhamento.</p></details>
+                  <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">Como começar?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Escolha o plano, cadastre a empresa e confirme o código enviado por WhatsApp. O cadastro passa por aprovação da nossa equipe; liberado o acesso, começa o teste grátis de {TRIAL_DAYS} dias sem cartão.</p></details>
+                  <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">O sistema emite CT-e ou MDF-e?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Não. O Atendo One cuida da gestão, da vitrine de fretes, dos motoristas e das notificações, e trabalha junto com o emissor fiscal que sua empresa já usa.</p></details>
                 </div>
               </div>
             </div>
@@ -985,6 +1001,15 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                     </div>
                   ) : null}
                   <form onSubmit={handleRegisterCompany} className="space-y-4">
+                  <div>
+                    <label htmlFor="reg-plan" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Plano escolhido *</label>
+                    <select id="reg-plan" value={regPlanId} onChange={e => setRegPlanId(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500">
+                      {(config?.plans?.length ? config.plans : CANONICAL_PLANS).filter(plan => plan.isActive).map(plan => (
+                        <option key={plan.id} value={plan.id}>{plan.name} — R$ {Number(plan.price).toFixed(2).replace('.', ',')}/mês após o teste</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-slate-500">Cadastro sujeito a aprovação. Liberado o acesso, são {TRIAL_DAYS} dias de teste grátis sem cartão; depois, a mensalidade do plano escolhido. Cancele quando quiser.</p>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="reg-company" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Nome Fantasia da Empresa *</label>
@@ -1077,7 +1102,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           required
                           id="reg-password" autoComplete="new-password" value={regPassword}
                           onChange={e => setRegPassword(e.target.value)}
-                          placeholder="Mínimo 6 caracteres"
+                          placeholder="Mínimo 8 caracteres"
                           className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -1141,7 +1166,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                 <form onSubmit={handleVerifyRegistration} className="space-y-4">
                   <div className="text-center space-y-2 mb-6">
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      Enviamos um código de segurança de 6 dígitos para o e-mail <strong>{regEmail}</strong> e WhatsApp <strong>{regPhone}</strong> do responsável. Insira-o abaixo para confirmar o cadastro da sua empresa.
+                      Enviamos um código de segurança de 6 dígitos para o WhatsApp <strong>{regPhone}</strong> do responsável. Insira-o abaixo para confirmar o cadastro da sua empresa.
                     </p>
                   </div>
 
@@ -1187,7 +1212,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   
                   <div className="space-y-2">
                     <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">Cadastro Verificado com Sucesso!</h3>
-                    <p className="text-emerald-600 font-bold text-sm">✓ E-mail e WhatsApp confirmados.</p>
+                    <p className="text-emerald-600 font-bold text-sm">✓ WhatsApp confirmado.</p>
                   </div>
 
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-md mx-auto">
@@ -1196,7 +1221,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
 
                   <div className="p-4 bg-amber-50/50 border border-amber-100 rounded-2xl text-left max-w-md mx-auto text-amber-800 text-xs space-y-1.5 leading-relaxed">
                     <span className="font-bold block text-sm">⏳ Status: Aguardando Aprovação</span>
-                    <span>Nossa equipe de Super Administradores foi notificada. Seu cadastro será revisado e liberado em breve. Você receberá um e-mail de confirmação assim que puder acessar a plataforma.</span>
+                    <span>Nossa equipe foi notificada e vai revisar o cadastro. Assim que o acesso for liberado, começa o teste grátis de {TRIAL_DAYS} dias sem cartão. Se precisar falar com a gente, escreva para {supportEmail}.</span>
                   </div>
 
                   <div className="pt-4">
@@ -1214,11 +1239,34 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
         )}
       </div>
 
+      {activeSubTab !== 'cadastro' && showTerms && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl max-w-lg w-full max-h-[80vh] overflow-y-auto">
+            <TermsOfUse />
+            <button onClick={() => setShowTerms(false)} className="mt-4 min-h-11 w-full py-2 bg-slate-200 dark:bg-slate-700 rounded-lg font-bold cursor-pointer">Fechar</button>
+          </div>
+        </div>
+      )}
+      {activeSubTab !== 'cadastro' && showPrivacy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-xl max-w-lg w-full max-h-[80vh] overflow-y-auto">
+            <PrivacyPolicy />
+            <button onClick={() => setShowPrivacy(false)} className="mt-4 min-h-11 w-full py-2 bg-slate-200 dark:bg-slate-700 rounded-lg font-bold cursor-pointer">Fechar</button>
+          </div>
+        </div>
+      )}
+
       {/* Institutional Footer */}
       {/* pb maior no mobile: o botão flutuante de chat (script externo) não cobre o texto do rodapé */}
       <footer className="border-t border-slate-200 bg-white pb-24 pt-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 sm:pb-6">
-        <div className="max-w-7xl mx-auto px-4 flex items-center justify-center gap-2">
+        <div className="max-w-7xl mx-auto px-4 flex flex-col items-center justify-center gap-2">
           <span>{config?.layout?.footerText || 'Atendo One • Gestão Logística Integrada © 2026'}</span>
+          <span>Atendo Sistemas • CNPJ 48.992.438/0001-20 • <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a></span>
+          <span className="flex gap-4">
+            <button type="button" onClick={() => setShowTerms(true)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Termos de Uso</button>
+            <button type="button" onClick={() => setShowPrivacy(true)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Política de Privacidade</button>
+            <a href="/vitrine-fretes" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Vitrine de fretes</a>
+          </span>
         </div>
       </footer>
     </div>
