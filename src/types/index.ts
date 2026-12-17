@@ -1144,8 +1144,14 @@ export interface Metrics {
 }
 export interface Invoice {
   id: string;
+  tenantId?: string | null;
+  customerName?: string;
+  customerCnpjCpf?: string;
+  planId?: string | null;
   value: number;
   status: string;
-  dueDate: string;
-  invoiceUrl: string;
+  dueDate: string | null;
+  invoiceUrl: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }

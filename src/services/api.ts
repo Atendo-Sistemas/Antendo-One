@@ -493,5 +493,5 @@ export const tenantApi = {
   deleteTenant: (id: string) => request<{ success: boolean }>(`/tenants/${id}`, { method: 'DELETE' }),
   getMetrics: () => request<Metrics>('/admin/metrics'),
   listTenants: () => request<Tenant[]>('/tenants'),
-  listInvoices: () => Promise.resolve([] as Invoice[]), // request<Invoice[]>('/admin/invoices'),
+  listInvoices: () => request<Invoice[]>('/admin/invoices'),
 };

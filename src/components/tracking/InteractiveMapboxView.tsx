@@ -21,9 +21,9 @@ export const InteractiveMapboxView: React.FC<InteractiveMapboxViewProps> = ({
   apiKey,
   defaultStyle = 'streets-v12',
   defaultZoom = 12,
-  originCoords = { lat: -23.5505, lng: -46.6333, name: 'Origem (São Paulo)' },
-  destCoords = { lat: -22.9068, lng: -43.1729, name: 'Destino (Rio de Janeiro)' },
-  currentCoords = { lat: -23.2237, lng: -45.8953, speed: 68 },
+  originCoords,
+  destCoords,
+  currentCoords,
   vehiclePlate = 'ABC-1234',
   driverName = 'Motorista',
   routeGeometry = null
@@ -35,6 +35,7 @@ export const InteractiveMapboxView: React.FC<InteractiveMapboxViewProps> = ({
   const [mapLoaded, setMapLoaded] = useState(false);
 
   useEffect(() => {
+    if (!originCoords || !destCoords || !currentCoords) return;
     if (!apiKey || !mapContainerRef.current) {
       setMapError('Token da API Mapbox não configurado ou inválido.');
       return;
@@ -161,7 +162,7 @@ export const InteractiveMapboxView: React.FC<InteractiveMapboxViewProps> = ({
         mapInstanceRef.current = null;
       }
     };
-  }, [apiKey, defaultStyle, defaultZoom, originCoords.lat, originCoords.lng, destCoords.lat, destCoords.lng]);
+  }, [apiKey, defaultStyle, defaultZoom, originCoords?.lat, originCoords?.lng, destCoords?.lat, destCoords?.lng]);
 
   // Update marker position when coords change
   useEffect(() => {
@@ -175,6 +176,16 @@ export const InteractiveMapboxView: React.FC<InteractiveMapboxViewProps> = ({
       }
     }
   }, [currentCoords]);
+
+  if (!originCoords || !destCoords || !currentCoords) {
+    return (
+      <div className="w-full h-[320px] sm:h-[380px] rounded-2xl bg-slate-950 border border-slate-700 flex flex-col items-center justify-center gap-2 p-6 text-center">
+        <MapPin className="w-8 h-8 text-slate-500" />
+        <p className="text-sm font-bold text-slate-300">Sem coordenadas para exibir o mapa</p>
+        <p className="text-xs text-slate-500 max-w-md">Origem ou destino sem latitude/longitude localizável.</p>
+      </div>
+    );
+  }
 
   if (mapError) {
     return (

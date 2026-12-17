@@ -16,7 +16,7 @@ for (const field of ['responsibleName', 'password', 'termsAccepted', 'privacyAcc
 assert.match(saas, /responsibleName/, 'campo responsibleName ausente no SaaS');
 assert.match(saas, /formatCnpj/, 'SaaS não aplica máscara de CNPJ');
 assert.match(saas, /formatPhone/, 'SaaS não aplica máscara de telefone');
-assert.match(api, /normalizedCnpj\.length !== 14/, 'backend não valida CNPJ completo');
+assert.match(api, /isValidCnpj\(normalizedCnpj\)/, 'backend não valida CNPJ completo');
 assert.match(api, /apiRouter\.post\('\/tenants\'/, 'rota de criação SaaS ausente');
 assert.match(api, /apiRouter\.post\('\/auth\/verify-registration'/, 'fluxo de verificação pública ausente');
 assert.match(api, /await provisionAtendoCrmTenant\(newTenant\)/, 'cadastro público não provisiona Atendo CRM');

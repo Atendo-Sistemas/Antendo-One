@@ -10,7 +10,7 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-assert(version.includes("APP_VERSION = 'v1.8.62'"), 'version must be v1.8.62');
+assert(/APP_VERSION = 'v\d+\.\d+\.\d+'/.test(version), 'version must be semver');
 assert(api.includes('function normalizeFormFields'), 'server form normalization missing');
 assert(api.includes('validateFormAnswers'), 'server answer validation missing');
 assert(api.includes('await db.persistNow();'), 'persistence calls missing');

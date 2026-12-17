@@ -18,6 +18,6 @@ if (!detailUi.includes('api.assignFreightDriver') || !detailUi.includes('Aceitar
 if (!api.includes("source: 'FREIGHT_INTEREST'")) throw new Error('PUBLIC_FREIGHT_LINK_MISSING');
 if (!api.includes("apiRouter.post('/public/freights/:id/interest/complete'")) throw new Error('PUBLIC_DRIVER_PROFILE_ENDPOINT_MISSING');
 if (!publicUi.includes('api.completeQuickDriver')) throw new Error('PUBLIC_DRIVER_PROFILE_UI_MISSING');
-if (!api.includes("['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)")) throw new Error('DRIVER_DELETE_ROLE_GUARD_MISSING');
+if (!api.includes("['SUPER_ADMIN', 'EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(req.user.role)")) throw new Error('DRIVER_DELETE_ROLE_GUARD_MISSING');
 if (!driverUi.includes('api.registerDriver')) throw new Error('DRIVER_CREATE_UI_MISSING');
 console.log('ADDRESS_ROUTE_DRIVER_FLOW_INVARIANTS_OK');

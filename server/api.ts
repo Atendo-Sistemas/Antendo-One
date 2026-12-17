@@ -13,6 +13,7 @@ import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { buildAtendoCrmCreateTenantRequest, externalTenantIdFromResponse } from './atendoCrmProvisioning';
 import { sanitizeServerHtml } from './sanitizeHtml';
 import { APP_VERSION } from '../src/version';
+import { isValidCnpj, isValidCpf } from '../src/utils/documents';
 import {
   User,
   FreightStatus,
@@ -1339,7 +1340,7 @@ apiRouter.post('/public/drivers/register', publicDriverRegistrationLimiter, asyn
   const emailAtIndex = email.indexOf('@');
   const emailDomainDot = email.indexOf('.', emailAtIndex + 1);
   const emailLooksValid = email.length <= 254 && emailAtIndex > 0 && emailAtIndex === email.lastIndexOf('@') && emailDomainDot > emailAtIndex + 1 && emailDomainDot < email.length - 1 && !email.includes(' ');
-  if (name.length < 5 || name.length > 160 || !emailLooksValid || !isValidBrazilianLoginPhone(cleanPhone) || cpf.length !== 11 || cnh.length < 9 || cnh.length > 20 || city.length < 2 || city.length > 120 || !BRAZILIAN_UFS.has(state) || !['B', 'C', 'D', 'E'].includes(category) || !cnhExpiresAt) return res.status(400).json({ error: 'Preencha corretamente nome, e-mail, telefone, CPF, CNH, categoria, validade, cidade e UF.' });
+  if (name.length < 5 || name.length > 160 || !emailLooksValid || !isValidBrazilianLoginPhone(cleanPhone) || !isValidCpf(cpf) || cnh.length < 9 || cnh.length > 20 || city.length < 2 || city.length > 120 || !BRAZILIAN_UFS.has(state) || !['B', 'C', 'D', 'E'].includes(category) || !cnhExpiresAt) return res.status(400).json({ error: 'Preencha corretamente nome, e-mail, telefone, CPF, CNH, categoria, validade, cidade e UF.' });
   if (req.body?.termsAccepted !== true || req.body?.privacyAccepted !== true) return res.status(400).json({ error: 'É necessário aceitar os Termos de Uso e a Política de Privacidade.' });
   const lastAttempt = publicDriverRegistrationAttempts.get(cleanPhone);
   if (lastAttempt && Date.now() - lastAttempt < PUBLIC_INTEREST_RATE_WINDOW_MS) return res.status(429).json({ error: 'Já recebemos um cadastro para este telefone. Aguarde alguns minutos antes de tentar novamente.' });
@@ -2187,6 +2188,27 @@ apiRouter.get('/billing/asaas/subscription', (req: AuthenticatedRequest, res: Re
   return res.json({ tenantId: tenant.id, plan: tenant.plan, billingStatus: (tenant as any).billingStatus || 'PENDING', customerId: (tenant as any).asaasCustomerId || null, subscription: subscription ? { id: subscription.asaasSubscriptionId, planId: subscription.planId, cycle: subscription.cycle, billingType: subscription.billingType, status: subscription.status, nextDueDate: subscription.nextDueDate, updatedAt: subscription.updatedAt } : null });
 });
 
+apiRouter.get('/admin/invoices', (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user || req.user.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Somente o Super Admin pode consultar as faturas.' });
+  const invoices = db.asaasPayments.slice(0, 500).map((item: any) => {
+    const tenant = db.tenants.find((entry: any) => entry.id === item.tenantId);
+    return {
+      id: item.asaasPaymentId || item.id,
+      tenantId: item.tenantId || null,
+      customerName: tenant?.legalName || tenant?.name || 'Empresa não identificada',
+      customerCnpjCpf: tenant?.cnpj || '',
+      planId: item.planId || null,
+      value: Number(item.value || 0),
+      status: item.status || 'PENDING',
+      dueDate: item.dueDate || null,
+      invoiceUrl: item.invoiceUrl || null,
+      createdAt: item.createdAt || null,
+      updatedAt: item.updatedAt || null
+    };
+  });
+  return res.json(invoices);
+});
+
 apiRouter.get('/billing/asaas/financial-summary', (req: AuthenticatedRequest, res: Response) => {
   if (!req.user || !['SUPER_ADMIN', 'EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) return res.status(403).json({ error: 'Permissão insuficiente para consultar o financeiro.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user.tenantId || '');
@@ -3000,7 +3022,7 @@ apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: 
   const cleanRegistrationPhone = normalizePhoneForLookup(normalizedPhone);
   const passwordValue = typeof password === 'string' ? password : '';
 
-  if (normalizedCompanyName.length < 3 || normalizedResponsibleName.length < 3 || !/^\S+@\S+\.\S+$/.test(normalizedEmail) || normalizedCnpj.length !== 14 || !isValidBrazilianLoginPhone(cleanRegistrationPhone) || passwordValue.length < 8 || termsAccepted !== true || privacyAccepted !== true) {
+  if (normalizedCompanyName.length < 3 || normalizedResponsibleName.length < 3 || !/^\S+@\S+\.\S+$/.test(normalizedEmail) || !isValidCnpj(normalizedCnpj) || !isValidBrazilianLoginPhone(cleanRegistrationPhone) || passwordValue.length < 8 || termsAccepted !== true || privacyAccepted !== true) {
     return res.status(400).json({ error: 'Preencha os campos com formatos válidos e aceite os termos.' });
   }
 
@@ -3242,7 +3264,7 @@ apiRouter.post('/tenants', async (req: AuthenticatedRequest, res: Response) => {
   const normalizedCnpj = String(cnpj || '').replace(/\D/g, '');
   const normalizedPhone = String(phone || '').trim();
 
-  if (!normalizedName || normalizedName.length < 2 || normalizedCnpj.length !== 14 || !responsibleName || !normalizedEmail || !normalizedPhone || !password) {
+  if (!normalizedName || normalizedName.length < 2 || !isValidCnpj(normalizedCnpj) || !responsibleName || !normalizedEmail || !normalizedPhone || !password) {
     return res.status(400).json({ error: 'Preencha os mesmos campos obrigatórios do cadastro da home.' });
   }
   if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
@@ -3360,6 +3382,7 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
   const { name, legalName, cnpj, email, phone, zipCode, address, number, neighborhood, city, state, plan, status, allowedOperations } = req.body;
   if (name) tenant.name = name;
   if (legalName) tenant.legalName = legalName;
+  if (cnpj && String(cnpj).replace(/\D/g, '') !== String(tenant.cnpj || '').replace(/\D/g, '') && !isValidCnpj(cnpj)) return res.status(400).json({ error: 'CNPJ inválido: confira os dígitos verificadores.' });
   if (cnpj) tenant.cnpj = cnpj;
   if (email) tenant.email = email;
   if (phone) tenant.phone = phone;
@@ -3692,7 +3715,7 @@ apiRouter.post('/users', async (req: AuthenticatedRequest, res: Response) => {
   const isDriver = requestedRole === 'MOTORISTA';
   const normalizedCpf = String(cpf || '').replace(/\D/g, '');
   const normalizedCnh = String(cnh || '').replace(/\s/g, '').toUpperCase();
-  if (isDriver && (normalizedPhone.length < 8 || normalizedCpf.length !== 11 || !normalizedCnh || !['B', 'C', 'D', 'E'].includes(String(cnhCategory || '').toUpperCase()) || !/^\d{4}-\d{2}-\d{2}$/.test(String(cnhExpiresAt || '')))) {
+  if (isDriver && (normalizedPhone.length < 8 || !isValidCpf(normalizedCpf) || !normalizedCnh || !['B', 'C', 'D', 'E'].includes(String(cnhCategory || '').toUpperCase()) || !/^\d{4}-\d{2}-\d{2}$/.test(String(cnhExpiresAt || '')))) {
     return res.status(400).json({ error: 'Para cadastrar motorista, informe telefone, CPF, CNH, categoria e validade da CNH.' });
   }
   if (isDriver && db.drivers.some(driver => driver.cpf && driver.cpf.replace(/\D/g, '') === normalizedCpf)) return res.status(409).json({ error: 'Este CPF já está associado a outro motorista.' });
@@ -4076,7 +4099,7 @@ apiRouter.post('/drivers/register', async (req: AuthenticatedRequest, res: Respo
   const phone = String(req.body?.phone || '').trim();
   const cpf = String(req.body?.cpf || '').trim();
   const cnh = String(req.body?.cnh || '').trim();
-  if (name.length < 5 || !email || normalizePhoneForLookup(phone).length < 10 || !cpf || !cnh) return res.status(400).json({ error: 'Preencha nome, e-mail, telefone, CPF e CNH.' });
+  if (name.length < 5 || !email || normalizePhoneForLookup(phone).length < 10 || !isValidCpf(cpf) || !cnh) return res.status(400).json({ error: 'Preencha nome, e-mail, telefone, CPF válido e CNH.' });
   const cleanPhone = normalizePhoneForLookup(phone);
   const cleanEmail = email.toLowerCase();
   const cleanCpf = normalizePublicIdentity(cpf);
@@ -7710,8 +7733,8 @@ apiRouter.get('/clients/cnpj/:cnpj/lookup', async (req: AuthenticatedRequest, re
   }
 });
 apiRouter.get('/clients', (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user?.tenantId || ''); const search = String(req.query.search || '').trim().toLowerCase(); return res.json(db.clients.filter(client => (!tenantId || client.tenantId === tenantId) && client.status !== 'ARQUIVADO' && (!search || [client.cnpj, client.legalName, client.tradeName, client.email].some(value => String(value || '').toLowerCase().includes(search))))); });
-apiRouter.post('/clients', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = clientTenantId(req); const cnpj = clientCnpj(req.body?.cnpj); if (!tenantId || !db.tenants.some(tenant => tenant.id === tenantId)) return res.status(400).json({ error: 'Empresa inválida.' }); if (cnpj.length !== 14 || !String(req.body?.legalName || req.body?.razaoSocial || '').trim()) return res.status(400).json({ error: 'CNPJ e razão social são obrigatórios.' }); if (db.clients.some(client => client.tenantId === tenantId && client.cnpj === cnpj && client.status !== 'ARQUIVADO')) return res.status(409).json({ error: 'Este CNPJ já está cadastrado.' }); const client = clientPayload(req.body, tenantId); db.clients.unshift(client); await db.persistNow(); return res.status(201).json(client); });
-apiRouter.put('/clients/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const client = clientForRequest(req, req.params.id); if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' }); const next = clientPayload(req.body, client.tenantId, client); if (next.cnpj.length !== 14 || !next.legalName) return res.status(400).json({ error: 'CNPJ e razão social são obrigatórios.' }); Object.assign(client, next); await db.persistNow(); return res.json(client); });
+apiRouter.post('/clients', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = clientTenantId(req); const cnpj = clientCnpj(req.body?.cnpj); if (!tenantId || !db.tenants.some(tenant => tenant.id === tenantId)) return res.status(400).json({ error: 'Empresa inválida.' }); if (!isValidCnpj(cnpj) || !String(req.body?.legalName || req.body?.razaoSocial || '').trim()) return res.status(400).json({ error: 'CNPJ e razão social são obrigatórios.' }); if (db.clients.some(client => client.tenantId === tenantId && client.cnpj === cnpj && client.status !== 'ARQUIVADO')) return res.status(409).json({ error: 'Este CNPJ já está cadastrado.' }); const client = clientPayload(req.body, tenantId); db.clients.unshift(client); await db.persistNow(); return res.status(201).json(client); });
+apiRouter.put('/clients/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const client = clientForRequest(req, req.params.id); if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' }); const next = clientPayload(req.body, client.tenantId, client); if ((next.cnpj !== client.cnpj && !isValidCnpj(next.cnpj)) || next.cnpj.length !== 14 || !next.legalName) return res.status(400).json({ error: 'CNPJ válido e razão social são obrigatórios.' }); Object.assign(client, next); await db.persistNow(); return res.json(client); });
 apiRouter.delete('/clients/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const client = clientForRequest(req, req.params.id); if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' }); client.status = 'ARQUIVADO'; client.updatedAt = new Date().toISOString(); await db.persistNow(); return res.json(client); });
 
 apiRouter.get('/budget-forms', (req: AuthenticatedRequest, res: Response) => {
@@ -7758,5 +7781,13 @@ apiRouter.put('/budgets/:id', async (req: AuthenticatedRequest, res: Response) =
 });
 apiRouter.post('/budgets/:id/status', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const budget: any = budgetForRequest(req, req.params.id); if (!budget) return res.status(404).json({ error: 'Orçamento não encontrado.' }); const status = String(req.body?.status || ''); if (!validBudgetTransition[budget.status]?.includes(status)) return res.status(409).json({ error: `Transição ${budget.status} → ${status} não permitida.` }); budget.status = status; budget.updatedAt = new Date().toISOString(); await db.persistNow(); res.json(budget); });
 apiRouter.post('/budgets/:id/duplicate', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const source: any = budgetForRequest(req, req.params.id); if (!source) return res.status(404).json({ error: 'Orçamento não encontrado.' }); const now = new Date().toISOString(); const copy: any = { ...JSON.parse(JSON.stringify(source)), id: randomUUID(), code: `ORC-${new Date().getFullYear()}-${String(db.budgets.length + 1).padStart(4, '0')}`, status: 'RASCUNHO', version: 1, convertedFreightId: undefined, createdAt: now, updatedAt: now, versions: [] }; copy.expenses = copy.expenses.map((item: any, index: number) => ({ ...item, id: randomUUID() })); copy.financials = calculateBudget(copy); copy.versions = [{ id: randomUUID(), budgetId: copy.id, version: 1, snapshot: JSON.parse(JSON.stringify(copy)), createdAt: now, createdByUserId: req.user!.id }]; db.budgets.unshift(copy); await db.persistNow(); res.status(201).json(copy); });
-apiRouter.post('/budgets/:id/convert', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const budget: any = budgetForRequest(req, req.params.id); if (!budget) return res.status(404).json({ error: 'Orçamento não encontrado.' }); if (budget.convertedFreightId) return res.json({ budget, freightId: budget.convertedFreightId, idempotent: true }); if (req.user?.role !== 'SUPER_ADMIN' && budget.status !== 'APROVADO') return res.status(409).json({ error: 'Apenas orçamento aprovado pode virar frete.' }); const now = new Date().toISOString(); const inferredCargoType = ['VEICULO', 'GERAL', 'FRAGIL', 'REFRIGERADA', 'PERIGOSA', 'ALIMENTOS', 'CONSTRUCAO', 'MAQUINARIO', 'GRAOS'].includes(String(budget.cargoType || '').toUpperCase()) ? String(budget.cargoType).toUpperCase() : 'GERAL'; const freight: any = { id: randomUUID(), code: `FRT-${new Date().getFullYear()}-${String(db.freights.length + 1).padStart(4, '0')}`, tenantId: budget.tenantId, tenantName: db.tenants.find(t => t.id === budget.tenantId)?.name, origin: budget.origin, destination: budget.destination, distanceKm: budget.distanceKm, routeGeometry: budget.routeGeometry, cargo: { description: budget.cargoType || 'Carga geral', type: inferredCargoType, weightKg: budget.weightKg, volumeCount: budget.quantity, notes: budget.notes, requiresInsurance: Number(budget.insurance || 0) > 0 }, requirements: { vehicleType: budget.vehicleType || 'TRUCK', bodyTypeRequired: budget.bodyType || undefined, bodyTypeOther: budget.bodyType === 'OUTRO' ? budget.bodyTypeOther || undefined : undefined, minCapacityKg: budget.weightKg }, payment: { price: budget.financials.totalFreight, clientRevenue: budget.financials.totalFreight, driverCost: budget.financials.driverPaid, paymentMethod: 'A_VISTA', tollIncluded: Number(budget.tolls || 0) > 0, notes: budget.priceTableReference || budget.notes }, status: 'AGUARDANDO_APROVACAO', statusHistory: [{ status: 'AGUARDANDO_APROVACAO', timestamp: now, changedByUserId: req.user!.id, changedByName: req.user!.name, notes: 'Frete gerado a partir de orçamento e aguardando aprovação administrativa.' }], createdByUserId: req.user!.id, createdByName: req.user!.name, requestedBudgetId: budget.id, createdAt: now, updatedAt: now, customData: { budgetId: budget.id, budgetCode: budget.code, budgetStatus: budget.status, budgetVersion: budget.version, budgetFinancials: budget.financials, budgetTaxes: budget.taxes, budgetExpenses: budget.expenses, source: 'BUDGET_CONVERSION' }, publicTrackingEnabled: false, publicTrackingToken: randomBytes(16).toString('hex') }; db.freights.unshift(freight); budget.convertedFreightId = freight.id; budget.status = 'CONVERTIDO'; budget.updatedAt = now; await db.persistNow(); res.status(201).json({ budget, freightId: freight.id, idempotent: false }); });
+apiRouter.post('/budgets/:id/convert', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const budget: any = budgetForRequest(req, req.params.id); if (!budget) return res.status(404).json({ error: 'Orçamento não encontrado.' }); if (budget.convertedFreightId) return res.json({ budget, freightId: budget.convertedFreightId, idempotent: true }); if (req.user?.role !== 'SUPER_ADMIN' && budget.status !== 'APROVADO') return res.status(409).json({ error: 'Apenas orçamento aprovado pode virar frete.' });
+  const missingFields: string[] = [];
+  if (!String(budget.origin?.city || '').trim()) missingFields.push('origin.city (cidade de origem)');
+  if (!String(budget.origin?.state || '').trim()) missingFields.push('origin.state (UF de origem)');
+  if (!String(budget.destination?.city || '').trim()) missingFields.push('destination.city (cidade de destino)');
+  if (!String(budget.destination?.state || '').trim()) missingFields.push('destination.state (UF de destino)');
+  if (!(Number(budget.financials?.totalFreight) > 0)) missingFields.push('financials.totalFreight (valor total do frete)');
+  if (missingFields.length) return res.status(409).json({ error: `Orçamento aprovado incompleto para virar frete. Campos faltantes: ${missingFields.join(', ')}.`, missingFields });
+  const now = new Date().toISOString(); const inferredCargoType = ['VEICULO', 'GERAL', 'FRAGIL', 'REFRIGERADA', 'PERIGOSA', 'ALIMENTOS', 'CONSTRUCAO', 'MAQUINARIO', 'GRAOS'].includes(String(budget.cargoType || '').toUpperCase()) ? String(budget.cargoType).toUpperCase() : 'GERAL'; const freight: any = { id: randomUUID(), code: `FRT-${new Date().getFullYear()}-${String(db.freights.length + 1).padStart(4, '0')}`, tenantId: budget.tenantId, tenantName: db.tenants.find(t => t.id === budget.tenantId)?.name, origin: budget.origin, destination: budget.destination, distanceKm: budget.distanceKm, routeGeometry: budget.routeGeometry, cargo: { description: budget.cargoType || 'Carga geral', type: inferredCargoType, weightKg: budget.weightKg, volumeCount: budget.quantity, notes: budget.notes, requiresInsurance: Number(budget.insurance || 0) > 0 }, requirements: { vehicleType: budget.vehicleType || 'TRUCK', bodyTypeRequired: budget.bodyType || undefined, bodyTypeOther: budget.bodyType === 'OUTRO' ? budget.bodyTypeOther || undefined : undefined, minCapacityKg: budget.weightKg }, payment: { price: budget.financials.totalFreight, clientRevenue: budget.financials.totalFreight, driverCost: budget.financials.driverPaid, paymentMethod: 'A_VISTA', tollIncluded: Number(budget.tolls || 0) > 0, notes: budget.priceTableReference || budget.notes }, status: 'AGUARDANDO_APROVACAO', statusHistory: [{ status: 'AGUARDANDO_APROVACAO', timestamp: now, changedByUserId: req.user!.id, changedByName: req.user!.name, notes: 'Frete gerado a partir de orçamento e aguardando aprovação administrativa.' }], createdByUserId: req.user!.id, createdByName: req.user!.name, requestedBudgetId: budget.id, createdAt: now, updatedAt: now, customData: { budgetId: budget.id, budgetCode: budget.code, budgetStatus: budget.status, budgetVersion: budget.version, budgetFinancials: budget.financials, budgetTaxes: budget.taxes, budgetExpenses: budget.expenses, source: 'BUDGET_CONVERSION' }, publicTrackingEnabled: false, publicTrackingToken: randomBytes(16).toString('hex') }; db.freights.unshift(freight); budget.convertedFreightId = freight.id; budget.status = 'CONVERTIDO'; budget.updatedAt = now; await db.persistNow(); res.status(201).json({ budget, freightId: freight.id, idempotent: false }); });
 apiRouter.delete('/budgets/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const budget: any = budgetForRequest(req, req.params.id); if (!budget) return res.status(404).json({ error: 'Orçamento não encontrado.' }); if (budget.status === 'CONVERTIDO') return res.status(409).json({ error: 'Orçamento convertido não pode ser apagado.' }); budget.status = 'CANCELADO'; budget.updatedAt = new Date().toISOString(); await db.persistNow(); res.json(budget); });

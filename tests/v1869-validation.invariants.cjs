@@ -10,7 +10,7 @@ function must(text, pattern, message) {
 
 must(api, /validateFormAnswers[\s\S]*field\.type === 'number'/, 'respostas numéricas sem validação');
 must(api, /field\.type === 'email'[\s\S]*\^\[\^\\s@\]/, 'e-mail de formulário sem validação');
-must(api, /normalizedCpf\.length !== 11/, 'motorista sem validação de CPF');
+must(api, /isValidCpf\(normalizedCpf\)/, 'motorista sem validação de CPF');
 must(api, /normalizedCnh/, 'motorista sem validação de CNH');
 must(api, /Este CPF já está associado/, 'CPF de motorista sem unicidade');
 must(api, /Os dados do veículo são inválidos/, 'veículo inválido sem rejeição');
