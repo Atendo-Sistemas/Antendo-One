@@ -4,7 +4,7 @@
 // e condições já contratados (nada aqui altera tenant/assinatura existente).
 import type { PlanConfig, TenantPlanLimits } from './types';
 
-export const PRICING_VERSION = '2026-12-17';
+export const PRICING_VERSION = '2026-12-17-v2';
 export const TRIAL_DAYS = 14;
 export const ANNUAL_DISCOUNT_PERCENT = 20;
 export const SEMIANNUAL_DISCOUNT_PERCENT = 10;
