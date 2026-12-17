@@ -345,15 +345,15 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
       <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-sm sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md">
-                <Truck className="w-5 h-5" />
+            <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-md">
+                <Truck className="h-5 w-5 shrink-0" />
               </div>
-              <div>
-                <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white block leading-tight">
+              <div className="min-w-0">
+                <span className="block whitespace-nowrap text-base font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
                   {logoName}
                 </span>
-                <span className="text-[10px] font-medium text-slate-500 block">
+                <span className="hidden truncate text-[10px] font-medium text-slate-500 min-[480px]:block">
                   Logística Inteligente & Conectada
                 </span>
               </div>
@@ -421,29 +421,34 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               </button>
             </div>
 
-            {/* Mobile Actions Header */}
-            <div className="flex sm:hidden items-center gap-1">
-              <a href="/vitrine-fretes" className="flex min-h-11 items-center px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-200 bg-emerald-50 text-emerald-700 whitespace-nowrap" aria-label="Ver fretes disponíveis">Fretes</a>
+            {/* Mobile Actions Header: só Entrar/Criar Conta na linha da marca;
+                Fretes/Demo descem para a segunda linha para não espremer o logo. */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
               <button
-                onClick={openDemoChooser}
-                disabled={demoLoading}
-                className="flex min-h-11 items-center px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-200 bg-emerald-50 text-emerald-700 disabled:opacity-60"
-              >
-                {demoLoading ? 'Abrindo...' : 'Demo'}
-              </button>
-              <button 
                 onClick={() => setActiveSubTab('login')}
-                className="flex min-h-11 items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-800"
+                className="flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800"
               >
                 Entrar
               </button>
-              <button 
+              <button
                 onClick={() => setActiveSubTab('cadastro')}
-                className="flex min-h-11 items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white"
+                className="flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
               >
                 Criar Conta
               </button>
             </div>
+          </div>
+
+          {/* Mobile: segunda linha do header com Fretes e Demonstração */}
+          <div className="flex gap-2 pb-3 sm:hidden">
+            <a href="/vitrine-fretes" className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700" aria-label="Ver fretes disponíveis">Fretes disponíveis</a>
+            <button
+              onClick={openDemoChooser}
+              disabled={demoLoading}
+              className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 disabled:opacity-60"
+            >
+              {demoLoading ? 'Abrindo...' : 'Demonstração'}
+            </button>
           </div>
         </div>
       </nav>
@@ -1210,7 +1215,8 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
       </div>
 
       {/* Institutional Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-center text-xs text-slate-500">
+      {/* pb maior no mobile: o botão flutuante de chat (script externo) não cobre o texto do rodapé */}
+      <footer className="border-t border-slate-200 bg-white pb-24 pt-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 sm:pb-6">
         <div className="max-w-7xl mx-auto px-4 flex items-center justify-center gap-2">
           <span>{config?.layout?.footerText || 'Atendo One • Gestão Logística Integrada © 2026'}</span>
         </div>
