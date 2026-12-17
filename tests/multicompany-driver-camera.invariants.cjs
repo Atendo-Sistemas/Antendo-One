@@ -12,8 +12,8 @@ if (!api.includes("apiRouter.post('/drivers/:id/company-link'")) throw new Error
 if (!api.includes('driverCompanyProfiles')) throw new Error('TENANT_DRIVER_PROFILE_STORAGE_MISSING');
 if (!api.includes("apiRouter.get('/drivers/:id/company-profile'")) throw new Error('TENANT_DRIVER_PROFILE_READ_ENDPOINT_MISSING');
 if (!api.includes("apiRouter.put('/drivers/:id/company-profile'")) throw new Error('TENANT_DRIVER_PROFILE_WRITE_ENDPOINT_MISSING');
-if (!api.includes('db.hasDriverCompanyAccess(req.params.id, tenantId, true)')) throw new Error('TENANT_DRIVER_PROFILE_SCOPE_CHECK_MISSING');
-if (!api.includes('db.hasDriverCompanyAccess(driverId ||')) throw new Error('DRIVER_MULTI_TENANT_FREIGHT_FILTER_MISSING');
+if (!api.includes('driverApprovedForTenant(req.params.id, tenantId)')) throw new Error('TENANT_DRIVER_PROFILE_SCOPE_CHECK_MISSING');
+if (!api.includes('driverCanViewFreight(driverId')) throw new Error('DRIVER_MULTI_TENANT_FREIGHT_FILTER_MISSING');
 if (!manager.includes('api.lookupDriver') || !manager.includes('api.linkDriverToCompany')) throw new Error('DRIVER_LOOKUP_UI_MISSING');
 if (!manager.includes('api.getDriverCompanyProfile') || !manager.includes('api.updateDriverCompanyProfile')) throw new Error('TENANT_DRIVER_PROFILE_UI_MISSING');
 if (!camera.includes('streamRef') || !camera.includes('navigator.mediaDevices.getUserMedia')) throw new Error('CAMERA_STREAM_LIFECYCLE_FIX_MISSING');
