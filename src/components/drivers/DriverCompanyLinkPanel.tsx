@@ -1,3 +1,4 @@
+import { confirmDialog, promptDialog } from '../common/feedback';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, FileSearch, ShieldAlert, XCircle } from 'lucide-react';
 import { api } from '../../services/api';
@@ -21,9 +22,9 @@ export const DriverCompanyLinkPanel: React.FC = () => {
   const decide = async (link: LinkRow, status: 'APROVADO' | 'RECUSADO' | 'BLOQUEADO', scope?: 'FRETE' | 'EMPRESA') => {
     const companyDecision = scope === 'EMPRESA' || (link.scope === 'EMPRESA' && !link.freightId);
     const label = status === 'APROVADO' ? (companyDecision ? 'marcar como apto nesta empresa' : 'aprovar para este frete') : status === 'BLOQUEADO' ? 'bloquear nesta empresa' : companyDecision ? 'marcar como não apto nesta empresa' : 'recusar o interesse neste frete';
-    const reason = status === 'RECUSADO' && companyDecision ? window.prompt('Informe o motivo da avaliação “não apto” (opcional):') : undefined;
+    const reason = status === 'RECUSADO' && companyDecision ? await promptDialog('Informe o motivo da avaliação “não apto” (opcional):') : undefined;
     if (status === 'RECUSADO' && companyDecision && reason === null) return;
-    if (!window.confirm(`Deseja ${label} o vínculo de ${link.driver?.name || 'motorista'}${link.freightCode ? ` para o frete ${link.freightCode}` : ''}? Essa decisão vale somente para sua empresa.`)) return;
+    if (!await confirmDialog(`Deseja ${label} o vínculo de ${link.driver?.name || 'motorista'}${link.freightCode ? ` para o frete ${link.freightCode}` : ''}? Essa decisão vale somente para sua empresa.`)) return;
     try { setBusyId(link.id); setError(null); await api.updateDriverCompanyLinkStatus(link.id, status, undefined, scope, reason); await load(); }
     catch (err: any) { setError(err.message || 'Não foi possível atualizar o vínculo.'); }
     finally { setBusyId(null); }

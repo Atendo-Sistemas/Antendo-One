@@ -1,10 +1,11 @@
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect, useCallback } from 'react';
 import { FormDefinition, FormField, FormFieldType, FormEventTrigger } from '../../types';
 import { api } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { useAuth } from '../../context/AuthContext';
 import { FormFillModal } from './FormFillModal';
-import { 
+import {
   FileText, 
   Plus, 
   Trash2, 
@@ -94,8 +95,8 @@ export const FormBuilder: React.FC = () => {
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageForms) return alert('Somente administradores reais podem criar ou editar formulários.');
-    if (!title) return alert('Informe o título do formulário');
+    if (!canManageForms) return notify('Somente administradores reais podem criar ou editar formulários.');
+    if (!title) return notify('Informe o título do formulário');
 
     try {
       const payload = {
@@ -112,18 +113,18 @@ export const FormBuilder: React.FC = () => {
       setTitle('');
       setDescription('');
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar formulário');
+      notify(err.message || 'Erro ao salvar formulário');
     }
   };
 
   const handleCopyOfficialTemplate = async () => {
-    if (!canManageForms) return alert('Somente administradores reais podem copiar formulários.');
+    if (!canManageForms) return notify('Somente administradores reais podem copiar formulários.');
     try {
       const copied = await api.copyForm('form-checklist-elolog');
       setForms(prev => [...prev, copied]);
-      alert('Modelo copiado para esta empresa. Agora você pode editá-lo.');
+      notify('Modelo copiado para esta empresa. Agora você pode editá-lo.');
     } catch (err: any) {
-      alert(err.message || 'Não foi possível copiar o modelo oficial.');
+      notify(err.message || 'Não foi possível copiar o modelo oficial.');
     }
   };
 
@@ -139,8 +140,8 @@ export const FormBuilder: React.FC = () => {
   };
 
   const handleDeleteForm = async (id: string, title: string) => {
-    if (!canManageForms) return alert('Somente administradores reais podem desativar formulários.');
-    if (!window.confirm(`Tem certeza que deseja excluir o formulário "${title}"?`)) return;
+    if (!canManageForms) return notify('Somente administradores reais podem desativar formulários.');
+    if (!await confirmDialog(`Tem certeza que deseja excluir o formulário "${title}"?`)) return;
     try {
       await api.deleteForm(id);
       setForms(prev => prev.filter(f => f.id !== id));
@@ -148,7 +149,7 @@ export const FormBuilder: React.FC = () => {
         setPreviewForm(null);
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao excluir formulário');
+      notify(err.message || 'Erro ao excluir formulário');
     }
   };
 
@@ -444,7 +445,7 @@ export const FormBuilder: React.FC = () => {
           form={previewForm}
           onClose={() => setPreviewForm(null)}
           onSuccess={() => {
-            alert('Resposta de teste registrada com sucesso no banco de dados!');
+            notify('Resposta de teste registrada com sucesso no banco de dados!');
             setPreviewForm(null);
           }}
         />

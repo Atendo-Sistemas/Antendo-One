@@ -1,3 +1,5 @@
+import { confirmDialog } from '../common/feedback';
+import { budgetStatusLabel } from '../../utils/labels';
 import React, { useEffect, useState } from 'react';
 import { budgetApi, clientApi, tenantApi, publicTrackingApi, formatCnpj, normalizeCnpj } from '../../services/api';
 import { Budget, Client, BudgetExpense } from '../../types';
@@ -153,6 +155,7 @@ export const BudgetManager: React.FC = () => {
 
   const convert = async () => {
     if (!selected) return;
+    if (!await confirmDialog('Converter este orçamento em frete? O orçamento ficará marcado como convertido e o frete será criado com os dados dele.', { confirmLabel: 'Converter em frete' })) return;
     try {
       await budgetApi.convert(selected.id);
       await refresh();
@@ -248,17 +251,17 @@ export const BudgetManager: React.FC = () => {
             />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-semibold block">
+            <label htmlFor="orcamento-campo-23" className="text-xs font-semibold block">
               Cidade
-              <input 
+              <input id="orcamento-campo-23" 
                 value={val.city || ''} 
                 onChange={e => setDraft({ ...draft, [key]: { ...val, city: e.target.value, mapboxPlaceId: undefined, lat: undefined, lng: undefined }, distanceKm: 0, routeGeometry: null, tolls: 0 })} 
                 className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" 
               />
             </label>
-            <label className="text-xs font-semibold block">
+            <label htmlFor="orcamento-campo-22" className="text-xs font-semibold block">
               Estado (UF)
-              <input 
+              <input id="orcamento-campo-22" 
                 value={val.state || ''} 
                 maxLength={2}
                 onChange={e => setDraft({ ...draft, [key]: { ...val, state: e.target.value.toUpperCase(), mapboxPlaceId: undefined, lat: undefined, lng: undefined }, distanceKm: 0, routeGeometry: null, tolls: 0 })} 
@@ -324,7 +327,7 @@ export const BudgetManager: React.FC = () => {
               >
                 <div className="font-bold flex items-center justify-between">
                   {item.clientName || 'Sem cliente'}
-                  <span className="text-[10px] uppercase bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{item.status}</span>
+                  <span className="text-[10px] uppercase bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{budgetStatusLabel(item.status)}</span>
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
                   {item.origin.city} → {item.destination.city}
@@ -338,16 +341,16 @@ export const BudgetManager: React.FC = () => {
         <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 p-5 shadow-sm space-y-6">
           <div className="grid gap-4 md:grid-cols-2">
             {isSuperAdmin && (
-              <label className="text-sm font-semibold">Empresa do orçamento
-                <select value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+              <label htmlFor="orcamento-campo-21" className="text-sm font-semibold">Empresa do orçamento
+                <select id="orcamento-campo-21" value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
                   <option value="">Selecione a empresa</option>
                   {tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.legalName || tenant.name} · {tenant.cnpj}</option>)}
                 </select>
                 <span className="mt-1 block text-xs font-normal text-slate-500">O CNPJ será cadastrado somente nesta empresa.</span>
               </label>
             )}
-            <label className="text-sm font-semibold">Cliente
-              <select value={draft.clientId || ''} onChange={e => {
+            <label htmlFor="orcamento-campo-20" className="text-sm font-semibold">Cliente
+              <select id="orcamento-campo-20" value={draft.clientId || ''} onChange={e => {
                 const c = clients.find(x => x.id === e.target.value);
                 setDraft({ ...draft, clientId: c?.id || undefined, clientName: c?.legalName || draft.clientName });
               }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
@@ -357,17 +360,17 @@ export const BudgetManager: React.FC = () => {
               <input value={draft.clientName || ''} onChange={e => setDraft({ ...draft, clientId: undefined, clientName: e.target.value })} placeholder="Nome manual" className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
 
-            <label className="text-sm font-semibold">Buscar por CNPJ
+            <label htmlFor="orcamento-campo-19" className="text-sm font-semibold">Buscar por CNPJ
               <div className="mt-1 flex gap-2">
-                <input value={cnpj} onChange={e => setCnpj(formatCnpj(e.target.value))} inputMode="numeric" maxLength={18} placeholder="00.000.000/0000-00" className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+                <input id="orcamento-campo-19" value={cnpj} onChange={e => setCnpj(formatCnpj(e.target.value))} inputMode="numeric" maxLength={18} placeholder="00.000.000/0000-00" className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
                 <button type="button" onClick={() => void lookupClient()} disabled={cnpjLoading} className="rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer hover:bg-indigo-700">
                   {cnpjLoading ? 'Consultando…' : 'Consultar e salvar'}
                 </button>
               </div>
             </label>
 
-            <label className="text-sm font-semibold">Data
-              <input type="date" value={draft.date || ''} onChange={e => setDraft({ ...draft, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-18" className="text-sm font-semibold">Data
+              <input id="orcamento-campo-18" type="date" value={draft.date || ''} onChange={e => setDraft({ ...draft, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
           </div>
 
@@ -384,8 +387,8 @@ export const BudgetManager: React.FC = () => {
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <label className="text-sm font-semibold">Tipo de carga
-              <select value={draft.cargoType || ''} onChange={e => setDraft({ ...draft, cargoType: e.target.value, ...(e.target.value === 'VEICULO' ? { weightKg: 0, quantity: 0 } : {}) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+            <label htmlFor="orcamento-campo-17" className="text-sm font-semibold">Tipo de carga
+              <select id="orcamento-campo-17" value={draft.cargoType || ''} onChange={e => setDraft({ ...draft, cargoType: e.target.value, ...(e.target.value === 'VEICULO' ? { weightKg: 0, quantity: 0 } : {}) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
                 <option value="">Selecione</option>
                 <option value="VEICULO">Veículo / Caminhão / Implemento</option>
                 <option value="GERAL">Carga Geral</option>
@@ -398,18 +401,18 @@ export const BudgetManager: React.FC = () => {
               </select>
             </label>
             {!isVehicleCargo && <>
-              <label className="text-sm font-semibold">Peso Total (kg)
-                <input type="number" min="0" value={draft.weightKg || 0} onChange={e => setDraft({ ...draft, weightKg: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <label htmlFor="orcamento-campo-16" className="text-sm font-semibold">Peso Total (kg)
+                <input id="orcamento-campo-16" type="number" min="0" value={draft.weightKg || 0} onChange={e => setDraft({ ...draft, weightKg: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
               </label>
-              <label className="text-sm font-semibold">Volumes
-                <input type="number" min="0" value={draft.quantity || 0} onChange={e => setDraft({ ...draft, quantity: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <label htmlFor="orcamento-campo-15" className="text-sm font-semibold">Volumes
+                <input id="orcamento-campo-15" type="number" min="0" value={draft.quantity || 0} onChange={e => setDraft({ ...draft, quantity: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
               </label>
             </>}
-            {isVehicleCargo && <label className="text-sm font-semibold md:col-span-2">Tipo de veículo / caminhão / implemento (opcional)
-              <input value={draft.vehicleType || ''} onChange={e => setDraft({ ...draft, vehicleType: e.target.value })} placeholder="Ex.: Caminhão VW 24.280, carreta, implemento" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            {isVehicleCargo && <label htmlFor="orcamento-campo-14" className="text-sm font-semibold md:col-span-2">Tipo de veículo / caminhão / implemento (opcional)
+              <input id="orcamento-campo-14" value={draft.vehicleType || ''} onChange={e => setDraft({ ...draft, vehicleType: e.target.value })} placeholder="Ex.: Caminhão VW 24.280, carreta, implemento" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>}
-            <label className="text-sm font-semibold">Carroceria
-              <select value={draft.bodyType || ''} onChange={e => setDraft({ ...draft, bodyType: e.target.value, ...(e.target.value !== 'OUTRO' ? { bodyTypeOther: '' } : {}) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+            <label htmlFor="orcamento-campo-13" className="text-sm font-semibold">Carroceria
+              <select id="orcamento-campo-13" value={draft.bodyType || ''} onChange={e => setDraft({ ...draft, bodyType: e.target.value, ...(e.target.value !== 'OUTRO' ? { bodyTypeOther: '' } : {}) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
                 <option value="">Selecione</option>
                 <option value="BAU">Baú Fechado</option>
                 <option value="SIDER">Sider (Lona)</option>
@@ -421,33 +424,33 @@ export const BudgetManager: React.FC = () => {
               </select>
               {draft.bodyType === 'OUTRO' && <input value={draft.bodyTypeOther || ''} onChange={e => setDraft({ ...draft, bodyTypeOther: e.target.value })} placeholder="Informe o tipo de carroceria" className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />}
             </label>
-            <label className="text-sm font-semibold">Distância (km)
-              <input type="number" min="0" value={draft.distanceKm || 0} onChange={e => setDraft({ ...draft, distanceKm: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-12" className="text-sm font-semibold">Distância (km)
+              <input id="orcamento-campo-12" type="number" min="0" value={draft.distanceKm || 0} onChange={e => setDraft({ ...draft, distanceKm: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Valor por km rodado (R$/km)
-              <input type="number" min="0" step="0.01" value={draft.pricePerKm || 0} onChange={e => setDraft({ ...draft, pricePerKm: Number(e.target.value) })} placeholder="Ex.: 4.50" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-11" className="text-sm font-semibold">Valor por km rodado (R$/km)
+              <input id="orcamento-campo-11" type="number" min="0" step="0.01" value={draft.pricePerKm || 0} onChange={e => setDraft({ ...draft, pricePerKm: Number(e.target.value) })} placeholder="Ex.: 4.50" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
               <span className="mt-1 block text-xs font-normal text-slate-500">Cálculo: distância × valor por km = custo da rota.</span>
             </label>
-            <label className="text-sm font-semibold">Tabela de preços
-              <input value={draft.priceTableReference || ''} onChange={e => setDraft({ ...draft, priceTableReference: e.target.value })} placeholder="Referência manual" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-10" className="text-sm font-semibold">Tabela de preços
+              <input id="orcamento-campo-10" value={draft.priceTableReference || ''} onChange={e => setDraft({ ...draft, priceTableReference: e.target.value })} placeholder="Referência manual" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Pedágios Estimados
-              <input type="number" min="0" step="0.01" value={draft.tolls || 0} onChange={e => setDraft({ ...draft, tolls: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-9" className="text-sm font-semibold">Pedágios Estimados
+              <input id="orcamento-campo-9" type="number" min="0" step="0.01" value={draft.tolls || 0} onChange={e => setDraft({ ...draft, tolls: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Seguro (GRIS/Ad-Valorem)
-              <input type="number" min="0" step="0.01" value={draft.insurance || 0} onChange={e => setDraft({ ...draft, insurance: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-8" className="text-sm font-semibold">Seguro (GRIS/Ad-Valorem)
+              <input id="orcamento-campo-8" type="number" min="0" step="0.01" value={draft.insurance || 0} onChange={e => setDraft({ ...draft, insurance: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Diária do Motorista
-              <input type="number" min="0" step="0.01" value={draft.dailyRate || 0} onChange={e => setDraft({ ...draft, dailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-7" className="text-sm font-semibold">Diária do Motorista
+              <input id="orcamento-campo-7" type="number" min="0" step="0.01" value={draft.dailyRate || 0} onChange={e => setDraft({ ...draft, dailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Quantidade de Diárias
-              <input type="number" min="0" value={draft.dailyCount || 0} onChange={e => setDraft({ ...draft, dailyCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-6" className="text-sm font-semibold">Quantidade de Diárias
+              <input id="orcamento-campo-6" type="number" min="0" value={draft.dailyCount || 0} onChange={e => setDraft({ ...draft, dailyCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Quantidade de Ajudantes
-              <input type="number" min="0" value={draft.assistantCount || 0} onChange={e => setDraft({ ...draft, assistantCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-5" className="text-sm font-semibold">Quantidade de Ajudantes
+              <input id="orcamento-campo-5" type="number" min="0" value={draft.assistantCount || 0} onChange={e => setDraft({ ...draft, assistantCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Valor Diário (Por Ajudante)
-              <input type="number" min="0" step="0.01" value={draft.assistantDailyRate || 0} onChange={e => setDraft({ ...draft, assistantDailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-4" className="text-sm font-semibold">Valor Diário (Por Ajudante)
+              <input id="orcamento-campo-4" type="number" min="0" step="0.01" value={draft.assistantDailyRate || 0} onChange={e => setDraft({ ...draft, assistantDailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
           </div>
 
@@ -500,14 +503,14 @@ export const BudgetManager: React.FC = () => {
           </div>
 
           <div className="grid gap-4 md:grid-cols-3 pt-6 border-t border-slate-200 dark:border-slate-800">
-            <label className="text-sm font-semibold">Lucro Previsto ({draft.profitType === 'FIXO' ? 'R$' : '%'})
-              <input type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-3" className="text-sm font-semibold">Lucro Previsto ({draft.profitType === 'FIXO' ? 'R$' : '%'})
+              <input id="orcamento-campo-3" type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Valor Passado ao Motorista
-              <input type="number" value={draft.driverPassed || 0} onChange={e => setDraft({ ...draft, driverPassed: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-2" className="text-sm font-semibold">Valor Passado ao Motorista
+              <input id="orcamento-campo-2" type="number" value={draft.driverPassed || 0} onChange={e => setDraft({ ...draft, driverPassed: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
-            <label className="text-sm font-semibold">Valor Pago ao Motorista
-              <input type="number" value={draft.driverPaid || 0} onChange={e => setDraft({ ...draft, driverPaid: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <label htmlFor="orcamento-campo-1" className="text-sm font-semibold">Valor Pago ao Motorista
+              <input id="orcamento-campo-1" type="number" value={draft.driverPaid || 0} onChange={e => setDraft({ ...draft, driverPaid: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
           </div>
 
@@ -517,7 +520,7 @@ export const BudgetManager: React.FC = () => {
               <strong className="block text-sm">{brl(preview.expenseTotal)}</strong>
             </div>
             <div>
-              <span className="text-xs text-slate-400">Rota (Km + Tolls)</span>
+              <span className="text-xs text-slate-400">Rota (km + pedágios)</span>
               <strong className="block text-sm">{brl(preview.routeCost + (draft.tolls || 0))}</strong>
             </div>
             <div>

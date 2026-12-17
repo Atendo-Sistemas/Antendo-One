@@ -37,6 +37,7 @@ const BudgetManager = lazy(() => import('./components/budgets/BudgetManager').th
 const ClientManager = lazy(() => import('./components/clients/ClientManager').then(m => ({ default: m.ClientManager })));
 const OperationsCenter = lazy(() => import('./components/operations/OperationsCenter').then(m => ({ default: m.OperationsCenter })));
 import { PermissionsRequestModal } from './components/common/PermissionsRequestModal';
+import { FeedbackHost, notify } from './components/common/feedback';
 const LiveRouteTrackingModal = lazy(() => import('./components/tracking/LiveRouteTrackingModal').then(m => ({ default: m.LiveRouteTrackingModal })));
 import { FormDefinition, Freight } from './types';
 import { api } from './services/api';
@@ -292,7 +293,7 @@ const AppContent: React.FC = () => {
           freightId={activeFormModal.freightId}
           onClose={() => setActiveFormModal(null)}
           onSuccess={() => {
-            alert('Formulário enviado com sucesso!');
+            notify('Formulário enviado com sucesso!');
             setActiveFormModal(null);
           }}
         />
@@ -345,6 +346,7 @@ export default function App() {
           </div>
         }>
           <AppContent />
+          <FeedbackHost />
         </Suspense>
       </AuthProvider>
     </SaaSProvider>

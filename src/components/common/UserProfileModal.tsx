@@ -1,3 +1,5 @@
+import { roleLabel } from '../../utils/labels';
+import { useModalA11y } from './useModalA11y';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { RoleBadge } from './Badge';
@@ -25,6 +27,7 @@ interface UserProfileModalProps {
 }
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
+  useModalA11y(isOpen, onClose);
   const { user, tenant, driver, updateUserProfile, refreshProfile } = useAuth();
 
   const [name, setName] = useState('');
@@ -102,7 +105,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const isDriver = user.role === 'MOTORISTA';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150" role="dialog" aria-modal="true">
       <div 
         className="bg-white dark:bg-slate-900 rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]"
         onClick={e => e.stopPropagation()}
@@ -117,7 +120,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               <h2 className="text-lg font-black tracking-tight leading-tight flex items-center gap-2">
                 <span>Editar Meu Perfil</span>
                 <span className="text-[10px] bg-white/20 text-white font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                  {user.role}
+                  {roleLabel(user.role)}
                 </span>
               </h2>
               <p className="text-xs text-emerald-100 mt-0.5">

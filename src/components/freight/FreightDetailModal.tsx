@@ -1,3 +1,6 @@
+import { operationTypeLabel, paymentMethodLabel, cargoTypeLabel, vehicleTypeLabel, bodyTypeLabel } from '../../utils/labels';
+import { useModalA11y } from '../common/useModalA11y';
+import { confirmDialog } from '../common/feedback';
 import React, { useMemo, useState } from 'react';
 import { api } from '../../services/api';
 import { Freight, FreightStatus } from '../../types';
@@ -65,6 +68,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
   onEdit,
   isAdmin = false
 }) => {
+  useModalA11y(true, onClose);
   const [currentFreight, setCurrentFreight] = useState(freight);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +89,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
   const trackingEnabled = currentFreight.publicTrackingEnabled !== false && !currentFreight.publicTrackingRevokedAt;
 
   const handleStatusChange = async (newStatus: FreightStatus) => {
+    if (['CANCELADO', 'FINALIZADO'].includes(newStatus) && !await confirmDialog(`Marcar o frete ${currentFreight.code} como ${newStatus === 'CANCELADO' ? 'cancelado' : 'finalizado'}?`, { confirmLabel: newStatus === 'CANCELADO' ? 'Cancelar frete' : 'Finalizar frete' })) return;
     setPendingAction(`status:${newStatus}`);
     setError(null);
     try {
@@ -99,7 +104,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Excluir definitivamente o frete ${currentFreight.code}? Esta ação removerá o frete e os dados operacionais relacionados.`)) return;
+    if (!await confirmDialog(`Excluir definitivamente o frete ${currentFreight.code}? Esta ação removerá o frete e os dados operacionais relacionados.`)) return;
     setPendingAction('delete');
     setError(null);
     try {
@@ -154,7 +159,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
         <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="space-y-1">
@@ -166,7 +171,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
               </div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">{currentFreight.cargo.description}</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {currentFreight.tenantName || 'Empresa'} • {currentFreight.operationType || 'CARGA_GERAL'}
+                {currentFreight.tenantName || 'Empresa'} • {operationTypeLabel(currentFreight.operationType || 'CARGA_GERAL')}
               </p>
             </div>
             <button
@@ -212,7 +217,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tipo de carga</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.cargo.type}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{cargoTypeLabel(currentFreight.cargo.type)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Peso / volumes</p>
@@ -220,11 +225,11 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Veículo exigido</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.requirements.vehicleType}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{vehicleTypeLabel(currentFreight.requirements.vehicleType)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Carroceria / capacidade</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.requirements.bodyTypeRequired === 'OUTRO' ? (currentFreight.requirements.bodyTypeOther || 'Outros') : (currentFreight.requirements.bodyTypeRequired || '—')} • {currentFreight.requirements.minCapacityKg} kg</p>
+                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.requirements.bodyTypeRequired === 'OUTRO' ? (currentFreight.requirements.bodyTypeOther || 'Outros') : bodyTypeLabel(currentFreight.requirements.bodyTypeRequired)} • {currentFreight.requirements.minCapacityKg} kg</p>
                 </div>
                 {currentFreight.cargo.notes && (
                   <div className="sm:col-span-2">
@@ -246,7 +251,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pagamento</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.payment.paymentMethod}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{paymentMethodLabel(currentFreight.payment.paymentMethod)}</p>
                 </div>
                 {typeof currentFreight.payment.clientRevenue === 'number' && (
                   <div>

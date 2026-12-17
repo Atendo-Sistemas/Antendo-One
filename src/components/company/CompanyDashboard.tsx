@@ -1,3 +1,4 @@
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Freight, FreightStatus, VehicleType } from '../../types';
@@ -7,7 +8,7 @@ import { FreightFormModal } from '../freight/FreightFormModal';
 import { FreightDetailModal } from '../freight/FreightDetailModal';
 import { WhatsAppConfigModal } from '../common/WhatsAppConfigModal';
 import { AdBannerSlot } from '../superadmin/AdBannersPanel';
-import { 
+import {
   Truck, 
   Package, 
   Search, 
@@ -65,7 +66,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
   }, [fetchFreights]);
 
   const handleDeleteFreight = async (id: string, code: string) => {
-    if (!window.confirm(`Tem certeza que deseja excluir o frete ${code}?`)) return;
+    if (!await confirmDialog(`Tem certeza que deseja excluir o frete ${code}?`)) return;
     try {
       await api.deleteFreight(id);
       setFreights(prev => prev.filter(f => f.id !== id));
@@ -73,7 +74,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
         setSelectedFreight(null);
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao excluir frete');
+      notify(err.message || 'Erro ao excluir frete');
     }
   };
 

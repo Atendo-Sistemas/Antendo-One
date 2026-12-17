@@ -1,3 +1,5 @@
+import { useModalA11y } from '../common/useModalA11y';
+import { notify } from '../common/feedback';
 import React, { useState, useRef } from 'react';
 import { FormDefinition } from '../../types';
 import { api } from '../../services/api';
@@ -13,6 +15,7 @@ interface FormFillModalProps {
 }
 
 export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, onClose, onSuccess }) => {
+  useModalA11y(true, onClose);
   // If it is the ELO LOG checklist model, open the specialized talão checklist
   if (form.id === 'form-checklist-elolog' || form.title.toLowerCase().includes('elo log')) {
     return (
@@ -41,7 +44,7 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
     const file = e.target.files?.[0];
     if (file) {
       if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
-        alert('Selecione uma imagem de até 8 MB.');
+        notify('Selecione uma imagem de até 8 MB.');
         e.target.value = '';
         return;
       }
@@ -64,7 +67,7 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
       return value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && value.length === 0);
     });
     if (missing) {
-      alert(`Preencha o campo obrigatório: ${missing.label}`);
+      notify(`Preencha o campo obrigatório: ${missing.label}`);
       return;
     }
     setSubmitting(true);
@@ -80,14 +83,14 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
       });
       onSuccess();
     } catch (err: any) {
-      alert(err.message || 'Erro ao enviar formulário');
+      notify(err.message || 'Erro ao enviar formulário');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150" role="dialog" aria-modal="true">
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
         
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">

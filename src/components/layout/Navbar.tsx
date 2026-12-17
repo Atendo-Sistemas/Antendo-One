@@ -1,3 +1,4 @@
+import { notify } from '../common/feedback';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { APP_VERSION } from '../../version';
@@ -85,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       setEndingSupport(true);
       await endSupportSession();
     } catch (err: any) {
-      alert(err.message || 'Não foi possível encerrar o acesso de suporte.');
+      notify(err.message || 'Não foi possível encerrar o acesso de suporte.');
     } finally {
       setEndingSupport(false);
     }
@@ -435,8 +436,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {[
                   { key: 'saas', label: '👑 SaaS', color: 'purple', items: [['saas-tenants', 'Empresas'], ['content-management', 'Conteúdos']] },
                   { key: 'operacao', label: 'Operação', color: 'indigo', items: [['freights', 'Fretes'], ['clients', 'Clientes'], ['budgets', 'Orçamentos'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios']] },
-                  { key: 'controle', label: 'Controle', color: 'slate', items: [['expenses', 'Contas'], ['forms', 'Formulários'], ['users', 'Usuários'], ['audit', 'Auditoria']] },
-                  { key: 'sistema', label: 'Configurações', color: 'emerald', items: [['saas-config', 'SaaS'], ['notification-preferences', 'Notificações'], ['help', 'Ajuda']] }
+                  { key: 'controle', label: 'Controle', color: 'slate', items: [['expenses', 'Prestação de contas'], ['forms', 'Formulários'], ['users', 'Usuários'], ['audit', 'Auditoria']] },
+                  { key: 'sistema', label: 'Configurações', color: 'emerald', items: [['saas-config', 'Configurações'], ['notification-preferences', 'Preferências'], ['help', 'Ajuda']] }
                 ].map((group) => {
                   const active = group.items.some(([tab]) => tab === activeTab);
                   return (
@@ -514,12 +515,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 💰 Prestação de Contas
               </button>
               <button
-                onClick={() => { setActiveTab('notification-preferences'); setShowMobileMenu(false); }}
-                className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
-              >
-                Preferências de notificações
-              </button>
-              <button
                 onClick={() => { setActiveTab('help'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950"
               >
@@ -532,13 +527,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => { setActiveTab('saas-tenants'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950"
               >
-                👑 Gestão de Empresas SaaS
+                👑 Empresas
               </button>
               <button
                 onClick={() => { setActiveTab('content-management'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950"
               >
-                Gerenciar conteúdos
+                Conteúdos
               </button>
               <button
                 onClick={() => { setActiveTab('saas-config'); setShowMobileMenu(false); }}
@@ -558,23 +553,25 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 🚛 Motoristas
               </button>
+              <button onClick={() => { setActiveTab('budgets'); setShowMobileMenu(false); }} className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">🧾 Orçamentos</button>
+              <button onClick={() => { setActiveTab('company-vehicles'); setShowMobileMenu(false); }} className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">🚚 Veículos próprios</button>
               <button
                 onClick={() => { setActiveTab('expenses'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950"
               >
-                💰 Prestação de Contas & Despesas
+                💰 Prestação de contas
               </button>
               <button
                 onClick={() => { setActiveTab('notification-preferences'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
               >
-                Preferências de notificações
+                Preferências
               </button>
               <button
                 onClick={() => { setActiveTab('forms'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                📝 Formulários & Checklists
+                📝 Formulários
               </button>
               <button onClick={() => { setActiveTab("clients"); setShowMobileMenu(false); }} className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-800">👥 Clientes</button>
               <button onClick={() => { setActiveTab("company-stops"); setShowMobileMenu(false); }} className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">📍 Paradas e hospedagens</button>
@@ -582,19 +579,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => { setActiveTab('users'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                👥 Usuários do Sistema
+                👥 Usuários
               </button>
               <button
                 onClick={() => { setActiveTab('audit'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                🛡️ Logs de Auditoria
+                🛡️ Auditoria
               </button>
               <button
                 onClick={() => { setActiveTab('notification-preferences'); setShowMobileMenu(false); }}
                 className="w-full text-left px-3 py-2 rounded-md text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
               >
-                Preferências de notificações
+                Preferências
               </button>
               <button
                 onClick={() => { setActiveTab('help'); setShowMobileMenu(false); }}

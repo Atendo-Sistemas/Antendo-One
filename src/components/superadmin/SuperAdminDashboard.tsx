@@ -1,3 +1,5 @@
+import { billingStatusLabel, operationTypeLabel, planLabel, provisioningStatusLabel, tenantStatusLabel } from '../../utils/labels';
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { api, tenantApi } from '../../services/api';
 import { Tenant, OperationType, Metrics, Invoice } from '../../types';
@@ -162,7 +164,7 @@ export const SuperAdminDashboard: React.FC = () => {
   };
 
   const handleRetryAtendoProvisioning = async (tenant: Tenant) => {
-    if (!confirm(`Deseja forçar o reprocessamento da empresa ${tenant.name} no Atendo CRM?`)) return;
+    if (!await confirmDialog(`Deseja forçar o reprocessamento da empresa ${tenant.name} no Atendo CRM?`)) return;
     setIsSubmitting(true);
     try {
       await api.provisionTenantAtendo(tenant.id);
@@ -174,22 +176,14 @@ export const SuperAdminDashboard: React.FC = () => {
     }
   };
 
-  const handleEnableNotifications = async (tenant: Tenant, requirePayment: boolean) => {
-    if (!confirm(`Deseja ativar notificações via WhatsApp para a empresa ${tenant.name} ${requirePayment ? '(COM COBRANÇA Asaas)' : '(SEM COBRANÇA)'}?`)) return;
-    setIsSubmitting(true);
-    try {
-      // NOTE: endpoint doesn't exist, ignore logic.
-      alert(`Notificações ativadas com sucesso para ${tenant.name}.`);
-      await loadData();
-    } catch (e: any) {
-      setError(`Erro ao ativar notificações: ${e.message}`);
-    } finally {
-      setIsSubmitting(false);
-    }
+  // Ativação de notificações pelo super admin ainda não tem endpoint:
+  // os botões ficam desabilitados com aviso honesto em vez de fingir sucesso.
+  const handleEnableNotifications = (_tenant: Tenant, _requirePayment: boolean) => {
+    notify('Ativação de notificações pelo painel ainda não está disponível.', 'info');
   };
 
   const handleActivatePlan = async (tenant: Tenant) => {
-    if (!confirm(`Deseja ativar o plano da empresa ${tenant.name} e definir como provisionada? (Apenas se o webhook do Asaas falhou)`)) return;
+    if (!await confirmDialog(`Deseja ativar o plano da empresa ${tenant.name} e definir como provisionada? (Apenas se o webhook do Asaas falhou)`)) return;
     setIsSubmitting(true);
     try {
       // Direct database update via API
@@ -197,7 +191,7 @@ export const SuperAdminDashboard: React.FC = () => {
         status: 'ATIVA',
         atendoCrmProvisioningStatus: 'PROVISIONED'
       });
-      alert(`Plano ativado manualmente com sucesso para ${tenant.name}.`);
+      notify(`Plano ativado manualmente com sucesso para ${tenant.name}.`);
       await loadData();
     } catch (e: any) {
       setError(`Erro ao ativar plano: ${e.message}`);
@@ -267,9 +261,8 @@ export const SuperAdminDashboard: React.FC = () => {
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-px">
         {[
           { id: 'OVERVIEW', label: 'Visão Geral', icon: Activity },
-          { id: 'TENANTS', label: 'Empresas (Tenants)', icon: Building2 },
+          { id: 'TENANTS', label: 'Empresas', icon: Building2 },
           { id: 'INVOICES', label: 'Faturas (Asaas)', icon: Receipt },
-          { id: 'LOGS', label: 'Logs de Provisionamento', icon: History }
         ].map(tab => (
           <button
             key={tab.id}
@@ -361,7 +354,7 @@ export const SuperAdminDashboard: React.FC = () => {
                             t.status === 'BLOQUEADA' ? 'bg-red-100 text-red-700' :
                             'bg-amber-100 text-amber-700'
                           }`}>
-                            {t.status}
+                            {tenantStatusLabel(t.status)}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 mt-1 font-mono">{t.cnpj}</p>
@@ -371,13 +364,13 @@ export const SuperAdminDashboard: React.FC = () => {
                         t.plan === 'PROFISSIONAL' ? 'border-blue-200 bg-blue-50 text-blue-700' :
                         'border-slate-200 bg-slate-50 text-slate-700'
                       }`}>
-                        PLANO {t.plan}
+                        Plano {planLabel(t.plan)}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                       <div>
-                        <span className="text-slate-400 block mb-0.5">Atendo CRM ID</span>
+                        <span className="text-slate-400 block mb-0.5">Código no Atendo CRM</span>
                         <code className="font-mono bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-600 dark:text-slate-300">
                           {t.atendoCrmTenantId || 'N/A'}
                         </code>
@@ -389,19 +382,19 @@ export const SuperAdminDashboard: React.FC = () => {
                           t.atendoCrmProvisioningStatus === 'FAILED' ? 'text-red-600' :
                           'text-amber-600'
                         }`}>
-                          {t.atendoCrmProvisioningStatus || 'PENDING'}
+                          {provisioningStatusLabel(t.atendoCrmProvisioningStatus || 'PENDING')}
                         </span>
                       </div>
                       <div>
                         <span className="text-slate-400 block mb-0.5">Notificações</span>
                         <span className={`font-bold ${t.notificationsEnabled ? 'text-indigo-600' : 'text-slate-500'}`}>
-                          {t.notificationsEnabled ? 'ATIVAS' : 'INATIVAS'}
+                          {t.notificationsEnabled ? 'Ativas' : 'Inativas'}
                         </span>
                       </div>
                       <div>
                         <span className="text-slate-400 block mb-0.5">Not. de Cobrança</span>
                         <span className={`font-bold ${t.billingNotificationsEnabled ? 'text-violet-600' : 'text-slate-500'}`}>
-                          {t.billingNotificationsEnabled ? 'ATIVAS (Asaas)' : 'INATIVAS'}
+                          {t.billingNotificationsEnabled ? 'Ativas (Asaas)' : 'Inativas'}
                         </span>
                       </div>
                     </div>
@@ -426,10 +419,10 @@ export const SuperAdminDashboard: React.FC = () => {
                             <RefreshCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} />
                           </button>
                         )}
-                        <button onClick={() => handleEnableNotifications(t, false)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações pelo SaaS">
+                        <button onClick={() => handleEnableNotifications(t, false)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações pelo SaaS (em breve)" aria-label="Ativar notificações pelo SaaS (em breve)">
                           <Bell className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => handleEnableNotifications(t, true)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações com cobrança Asaas">
+                        <button onClick={() => handleEnableNotifications(t, true)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações com cobrança Asaas (em breve)" aria-label="Ativar notificações com cobrança Asaas (em breve)">
                           <DollarSign className="w-3.5 h-3.5" />
                         </button>
                         <button 
@@ -511,7 +504,7 @@ export const SuperAdminDashboard: React.FC = () => {
                                 inv.status === 'OVERDUE' ? 'bg-red-100 text-red-700' :
                                 'bg-amber-100 text-amber-700'
                               }`}>
-                                {inv.status}
+                                {billingStatusLabel(inv.status)}
                               </span>
                             </td>
                             <td className="px-4 py-3">
@@ -700,7 +693,7 @@ export const SuperAdminDashboard: React.FC = () => {
                             onClick={() => setStatus(s)}
                             className={`py-2 px-1 text-[10px] font-bold rounded-lg border cursor-pointer transition-colors ${status === s ? 'bg-purple-50 border-purple-300 text-purple-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                           >
-                            {s}
+                            {tenantStatusLabel(s)}
                           </button>
                         ))}
                       </div>
@@ -722,7 +715,7 @@ export const SuperAdminDashboard: React.FC = () => {
                           }`}
                         >
                           {allowedOperations.includes(op) ? <CheckCircle2 className="w-3.5 h-3.5" /> : <div className="w-3.5 h-3.5 rounded-full border-2 border-slate-300" />}
-                          {op.replace('_', ' ')}
+                          {operationTypeLabel(op)}
                         </button>
                       ))}
                     </div>

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../common/feedback';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowUpRight, CheckCircle2, CreditCard, MessageCircle, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -73,7 +74,7 @@ export const CompanyBillingPanel: React.FC<CompanyBillingPanelProps> = ({ onOpen
   };
 
   const cancel = async () => {
-    if (!tenant?.id || !window.confirm('Cancelar definitivamente a assinatura principal? As cobranças futuras da recorrência serão interrompidas.')) return;
+    if (!tenant?.id || !await confirmDialog('Cancelar definitivamente a assinatura principal? As cobranças futuras da recorrência serão interrompidas.')) return;
     setBusy(true);
     setMessage('Cancelando assinatura...');
     try {

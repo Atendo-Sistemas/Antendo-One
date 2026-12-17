@@ -1,3 +1,5 @@
+import { useModalA11y } from '../common/useModalA11y';
+import { notify } from '../common/feedback';
 import React, { useState, useRef, useEffect } from 'react';
 import { FormDefinition, Freight, Tenant, TenantReportTemplate } from '../../types';
 import { api, isOfflineMode } from '../../services/api';
@@ -5,7 +7,7 @@ import { useSaaS } from '../../context/SaaSContext';
 import { generateChecklistPdf } from '../../utils/checklistPdfGenerator';
 import { scanQrAndBarcodeFromCanvas, parseBrazilianPlateFromText } from '../../utils/barcodeAndPlateScanner';
 import { compressImageFile } from '../../utils/imageCompression';
-import { 
+import {
   X, 
   Printer, 
   Check, 
@@ -84,6 +86,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   onClose,
   onSuccess
 }) => {
+  useModalA11y(true, onClose);
   const { config } = useSaaS();
   const [freight, setFreight] = useState<Freight | null>(null);
   const [reportCompany, setReportCompany] = useState<Tenant | undefined>(undefined);
@@ -593,7 +596,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
         }
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar rascunho de vistoria');
+      notify(err.message || 'Erro ao salvar rascunho de vistoria');
     } finally {
       setSavingDraft(false);
     }
@@ -603,7 +606,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!destinoAssinado) {
-      alert('Por favor, colete a assinatura de entrega (Destino) antes de concluir a vistoria final.');
+      notify('Por favor, colete a assinatura de entrega (Destino) antes de concluir a vistoria final.');
       return;
     }
 
@@ -658,7 +661,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
 
       onSuccess();
     } catch (err: any) {
-      alert(err.message || 'Erro ao registrar vistoria completa');
+      notify(err.message || 'Erro ao registrar vistoria completa');
     } finally {
       setSubmitting(false);
     }
@@ -786,7 +789,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
       }
     } catch (err: any) {
       console.error('Erro ao gerar laudo PDF:', err);
-      alert('Falha ao processar PDF do checklist: ' + (err.message || 'Erro interno'));
+      notify('Falha ao processar PDF do checklist: ' + (err.message || 'Erro interno'));
     } finally {
       setIsExportingPdf(false);
     }
@@ -963,7 +966,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto" role="dialog" aria-modal="true">
       <div className="bg-white text-slate-900 rounded-2xl max-w-4xl w-full my-auto max-h-[96vh] flex flex-col shadow-2xl border border-slate-300 overflow-hidden relative">
         
         {/* Hidden File Input for Mobile / Fallback Camera */}

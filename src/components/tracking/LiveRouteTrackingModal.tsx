@@ -1,3 +1,4 @@
+import { useModalA11y } from '../common/useModalA11y';
 import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Freight } from '../../types';
 import { api, publicTrackingApi } from '../../services/api';
@@ -29,6 +30,7 @@ interface LiveRouteTrackingModalProps {
 }
 
 export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ freight, onClose }) => {
+  useModalA11y(true, onClose);
   const { config } = useSaaS();
   const mapboxConfig = config?.mapboxConfig;
   const [mapboxRuntime, setMapboxRuntime] = useState<{ enabled: boolean; apiKey: string; defaultStyle: string; defaultZoom: number } | null>(null);
@@ -121,7 +123,7 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-xs animate-in fade-in" role="dialog" aria-modal="true">
       <div className="bg-slate-900 border border-slate-700 text-white rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col shadow-2xl">
         
         {/* Header */}

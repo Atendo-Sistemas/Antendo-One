@@ -1,3 +1,4 @@
+import { confirmDialog } from '../common/feedback';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock3, Database, Loader2, Play, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { api } from '../../services/api';
@@ -69,7 +70,7 @@ export const BackupMonitorPanel: React.FC = () => {
 
   const runManualBackup = async () => {
     if (manualDisabled) return;
-    if (!window.confirm('Solicitar um backup manual agora? O processo será executado pelo serviço seguro da VPS.')) return;
+    if (!await confirmDialog('Solicitar um backup manual agora? O processo será executado pelo serviço seguro da VPS.')) return;
     setRunning(true);
     setMessage(null);
     try {
