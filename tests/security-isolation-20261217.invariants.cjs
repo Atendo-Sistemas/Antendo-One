@@ -28,9 +28,11 @@ assert.match(api, /PUBLIC_MAPBOX_RATE_LIMIT_PER_MINUTE = 30/);
 assert.match(api, /PUBLIC_TRACKING_EXPIRY_AFTER_DELIVERY_MS = 7 \* 24/);
 
 // Parte dinâmica com dados fictícios (reproduz cada furo fechado).
+// Isolado do PostgreSQL do CI: o teste dinâmico é 100% em memória.
+const { DATABASE_URL, DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, RLS_TEST_DATABASE_URL, ...cleanEnv } = process.env;
 const result = spawnSync(process.execPath, ['--import', 'tsx', 'tests/helpers/security-isolation-20261217.ts'], {
   cwd: root,
-  env: { ...process.env, NODE_ENV: 'test', JWT_SECRET: 'segredo-ficticio-de-teste-20261217' },
+  env: { ...cleanEnv, NODE_ENV: 'test', JWT_SECRET: 'segredo-ficticio-de-teste-20261217' },
   encoding: 'utf8',
   timeout: 110_000
 });
