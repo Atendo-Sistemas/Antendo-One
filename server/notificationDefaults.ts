@@ -69,7 +69,7 @@ export const defaultNotificationTemplates: NotificationTemplate[] = [
     emailSubject: 'Novo frete disponível — {codigoFrete}',
     emailBody: 'Um novo frete ({codigoFrete}) foi publicado de {origem} para {destino}, no valor de {valor}.',
     whatsappBody: 'ATENDO ONE: novo frete {codigoFrete} disponível de {origem} para {destino}. Valor: {valor}.',
-    variables: ['codigoFrete', 'origem', 'destino', 'valor', 'empresa', 'link']
+    variables: ['codigoFrete', 'origem', 'destino', 'valor', 'veiculo', 'carga', 'empresa', 'link']
   },
   {
     id: 'frete-aceito',

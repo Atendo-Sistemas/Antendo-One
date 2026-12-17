@@ -586,7 +586,7 @@ const CURRENT_LEGAL_VERSIONS = {
 };
 const DEFAULT_FREIGHT_ALERT_CONFIG: FreightAlertConfig = {
   geographicFilterEnabled: true,
-  radiusKm: 100,
+  radiusKm: 50,
   fallbackRegion: 'STATE',
   requireCurrentLocation: false,
   maxLocationAgeMinutes: 15,
@@ -723,8 +723,86 @@ const notificationConsentFor = (user: User) => ({
   email: user.notificationConsents?.email !== false,
   whatsapp: user.notificationConsents?.whatsapp === true
 });
-const addIgnoredNotificationDelivery = (eventKey: string, tenantId: string | null, userId: string, channel: 'email' | 'whatsapp', subject: string) => {
-  db.addNotificationDelivery({ eventKey, tenantId, userId, channel, status: 'IGNORADO', subject, attempts: 0, errorMessage: 'Sem consentimento do destinatário para este canal.' });
+const addIgnoredNotificationDelivery = (eventKey: string, tenantId: string | null, userId: string, channel: 'email' | 'whatsapp', subject: string, reason = 'Sem consentimento do destinatário para este canal.') => {
+  db.addNotificationDelivery({ eventKey, tenantId, userId, channel, status: 'IGNORADO', subject, attempts: 0, errorMessage: reason });
+};
+// Anti-spam do alerta de frete (Fase 1): teto diário por motorista, janela de
+// horário comercial estendido e espaçamento entre envios ao gateway, para o
+// número (da plataforma ou da empresa) não tomar bloqueio por rajada.
+export const FREIGHT_ALERT_DAILY_CAP = 5;
+export const FREIGHT_ALERT_WINDOW_START_HOUR = 6;
+export const FREIGHT_ALERT_WINDOW_END_HOUR = 22;
+export const FREIGHT_ALERT_MAX_MESSAGES_PER_WINDOW = 2;
+export const FREIGHT_ALERT_RATE_WINDOW_MS = 70_000;
+const saoPauloParts = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const get = (type: string) => parts.find(part => part.type === type)?.value || '';
+  return { day: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) % 24 };
+};
+export const freightAlertWindowOpen = (date = new Date()): boolean => {
+  const { hour } = saoPauloParts(date);
+  return hour >= FREIGHT_ALERT_WINDOW_START_HOUR && hour < FREIGHT_ALERT_WINDOW_END_HOUR;
+};
+const freightAlertsSentToday = (userId: string): number => {
+  const today = saoPauloParts().day;
+  return db.notificationDeliveries.filter(delivery =>
+    delivery.eventKey === 'FRETE_PUBLICADO' && delivery.channel === 'whatsapp' && delivery.userId === userId
+    && ['ENVIADO', 'PENDENTE'].includes(delivery.status)
+    && saoPauloParts(new Date(delivery.createdAt)).day === today
+  ).length;
+};
+// Redações variadas do alerta de frete (texto padrão da plataforma): mesmos
+// dados, frases diferentes, sorteadas a cada envio sem repetir a anterior
+// para o mesmo motorista. Template personalizado da empresa (ou do super
+// admin) é respeitado e não entra no sorteio.
+export const FRETE_PUBLICADO_DEFAULT_WHATSAPP_BODY = 'ATENDO ONE: novo frete {codigoFrete} disponível de {origem} para {destino}. Valor: {valor}.';
+export const FRETE_PUBLICADO_WHATSAPP_VARIATIONS = [
+  'Olá! Tem frete novo perto de você: {codigoFrete}, de {origem} para {destino}, veículo {veiculo}, carga {carga}. Valor: {valor}. Veja no Atendo One: {link}',
+  'Frete disponível na sua região 🚚 {origem} → {destino} ({codigoFrete}). Veículo: {veiculo}. Carga: {carga}. Valor: {valor}. Detalhes no aplicativo: {link}',
+  'A {empresa} publicou um frete para {veiculo}: {codigoFrete}, saindo de {origem} com destino a {destino}. Carga: {carga}. Valor: {valor}. Confira: {link}',
+  'Novo frete {codigoFrete} aguardando motorista: coleta em {origem}, entrega em {destino}. Precisa de {veiculo}, carga {carga}, valor de {valor}. Acesse: {link}',
+  'Oportunidade de frete para você: {origem} para {destino}, código {codigoFrete}. Veículo {veiculo}, carga {carga}, valor {valor}. Veja e manifeste interesse: {link}',
+  'Frete {codigoFrete} acabou de ficar disponível: {origem} → {destino}. Veículo: {veiculo}. Carga: {carga}. Valor: {valor}. Abra no Atendo One: {link}',
+  'Tem carga esperando em {origem} com destino a {destino} ({codigoFrete}). Veículo {veiculo}, carga {carga}, valor de {valor}. Detalhes: {link}',
+  'Alerta de frete da {empresa}: {codigoFrete}, de {origem} para {destino}, para {veiculo}. Carga: {carga}. Valor: {valor}. Confira no aplicativo: {link}'
+];
+const lastFreightAlertVariationByUser = new Map<string, number>();
+const pickFreightAlertVariation = (userId: string): string => {
+  const last = lastFreightAlertVariationByUser.get(userId);
+  let index = Math.floor(Math.random() * FRETE_PUBLICADO_WHATSAPP_VARIATIONS.length);
+  if (FRETE_PUBLICADO_WHATSAPP_VARIATIONS.length > 1 && index === last) {
+    index = (index + 1 + Math.floor(Math.random() * (FRETE_PUBLICADO_WHATSAPP_VARIATIONS.length - 1))) % FRETE_PUBLICADO_WHATSAPP_VARIATIONS.length;
+  }
+  lastFreightAlertVariationByUser.set(userId, index);
+  return FRETE_PUBLICADO_WHATSAPP_VARIATIONS[index];
+};
+const freightAlertWhatsAppBody = (template: any, tenantId: string | null, user: User, recipientValues: Record<string, any>): string => {
+  const tenantOverride = tenantId ? db.tenantNotificationTemplates.get(String(tenantId))?.some(item => item.eventKey === 'FRETE_PUBLICADO') : false;
+  const isPlatformDefault = !tenantOverride && String(template?.whatsappBody || '').trim() === FRETE_PUBLICADO_DEFAULT_WHATSAPP_BODY;
+  const body = isPlatformDefault ? pickFreightAlertVariation(user.id) : template.whatsappBody;
+  return interpolateNotification(body, recipientValues);
+};
+// Fila separada só dos alertas de frete (transacionais urgentes como OTP não
+// passam por ela e nunca esperam atrás de alerta): no máximo
+// FREIGHT_ALERT_MAX_MESSAGES_PER_WINDOW mensagens a cada
+// FREIGHT_ALERT_RATE_WINDOW_MS, sem travar a criação/publicação do frete —
+// o disparo já é assíncrono (void) e a fila roda em segundo plano.
+let freightAlertWhatsAppQueue: Promise<unknown> = Promise.resolve();
+const freightAlertSendTimestamps: number[] = [];
+const enqueueFreightAlertWhatsApp = <T,>(send: () => Promise<T>): Promise<T> => {
+  const run = freightAlertWhatsAppQueue.then(async () => {
+    for (;;) {
+      const cutoff = Date.now() - FREIGHT_ALERT_RATE_WINDOW_MS;
+      while (freightAlertSendTimestamps.length && freightAlertSendTimestamps[0] <= cutoff) freightAlertSendTimestamps.shift();
+      if (freightAlertSendTimestamps.length < FREIGHT_ALERT_MAX_MESSAGES_PER_WINDOW) break;
+      const waitMs = freightAlertSendTimestamps[0] + FREIGHT_ALERT_RATE_WINDOW_MS - Date.now();
+      await new Promise(resolve => setTimeout(resolve, Math.max(50, waitMs)));
+    }
+    freightAlertSendTimestamps.push(Date.now());
+    return send();
+  });
+  freightAlertWhatsAppQueue = run.catch(() => undefined);
+  return run;
 };
 async function sendConfiguredEmail(user: User, subject: string, body: string, tenantId?: string | null): Promise<'SENT' | 'NOT_CONFIGURED'> {
   const config: any = (tenantId && db.tenantEmailConfigs.get(tenantId)) || (user.tenantId && db.tenantEmailConfigs.get(user.tenantId)) || db.saasGlobalConfig.emailConfig;
@@ -757,15 +835,19 @@ export async function dispatchConfiguredNotification(eventKey: string, recipient
       .map(user => [user.id, user])
   ).values());
   for (const user of uniqueRecipients) {
-    const tenantId = user.tenantId || sourceTenantId || null;
-    const template = notificationTemplateForTenant(eventKey, user.tenantId || sourceTenantId);
+    // Config, template e valores são sempre da empresa de origem do evento
+    // (ex.: empresa do frete), nunca da empresa do motorista destinatário.
+    const tenantId = sourceTenantId || user.tenantId || null;
+    const template = notificationTemplateForTenant(eventKey, tenantId);
     if (!template || !template.enabled) continue;
-    const recipientValues = notificationValuesFor(user, { ...values, tenantId });
+    const recipientValues = notificationValuesForTenant(tenantId, { ...values, tenantId });
     const title = interpolateNotification(template.emailSubject || template.label, recipientValues);
     const inAppMessage = interpolateNotification(template.emailBody || template.label, recipientValues);
     if (template.channels?.inApp) {
       db.addNotification({
-        tenantId,
+        // A notificação interna fica no tenant do destinatário para ele
+        // conseguir lê-la; config/template/canal são da empresa de origem.
+        tenantId: user.tenantId ?? tenantId,
         userId: user.id,
         freightId: recipientValues.freightId,
         type: notificationTypeFor(eventKey),
@@ -792,16 +874,21 @@ export async function dispatchConfiguredNotification(eventKey: string, recipient
     if (template.channels?.email && !notificationConsentFor(user).email) {
       addIgnoredNotificationDelivery(eventKey, tenantId, user.id, 'email', title);
     }
-    if (template.channels?.whatsapp === true && notificationConsentFor(user).whatsapp) {
+    if (template.channels?.whatsapp === true && notificationConsentFor(user).whatsapp && eventKey === 'FRETE_PUBLICADO' && !freightAlertWindowOpen()) {
+      addIgnoredNotificationDelivery(eventKey, tenantId, user.id, 'whatsapp', title, `Fora da janela de alertas de frete (${FREIGHT_ALERT_WINDOW_START_HOUR}h–${FREIGHT_ALERT_WINDOW_END_HOUR}h, America/Sao_Paulo).`);
+    } else if (template.channels?.whatsapp === true && notificationConsentFor(user).whatsapp && eventKey === 'FRETE_PUBLICADO' && freightAlertsSentToday(user.id) >= FREIGHT_ALERT_DAILY_CAP) {
+      addIgnoredNotificationDelivery(eventKey, tenantId, user.id, 'whatsapp', title, `Teto diário de ${FREIGHT_ALERT_DAILY_CAP} alertas de frete por motorista atingido.`);
+    } else if (template.channels?.whatsapp === true && notificationConsentFor(user).whatsapp) {
       const notificationWhatsAppTenantId = user.role === 'SUPER_ADMIN' ? undefined : tenantId || undefined;
       const config = resolveWhatsAppConfig(notificationWhatsAppTenantId);
       const delivery = db.addNotificationDelivery({ eventKey, tenantId, userId: user.id, channel: 'whatsapp', status: 'PENDENTE', subject: title, attempts: 0 });
       try {
-        const result = await sendToWhatsAppGateway(config, {
+        const sendWhatsApp = () => sendToWhatsAppGateway(config, {
           number: user.phone,
-          body: interpolateNotification(template.whatsappBody, recipientValues),
+          body: eventKey === 'FRETE_PUBLICADO' ? freightAlertWhatsAppBody(template, tenantId, user, recipientValues) : interpolateNotification(template.whatsappBody, recipientValues),
           externalKey: `${eventKey}-${Date.now()}-${user.id}`
         });
+        const result = eventKey === 'FRETE_PUBLICADO' ? await enqueueFreightAlertWhatsApp(sendWhatsApp) : await sendWhatsApp();
         const providerMessageId = String((result as any)?.messageId || (result as any)?.id || '') || undefined;
         db.updateNotificationDelivery(delivery.id, result.success ? { status: 'ENVIADO', attempts: 1, providerMessageId, sentAt: new Date().toISOString() } : { status: 'FALHOU', attempts: 1, providerMessageId, errorMessage: 'Gateway recusou a mensagem.' });
         if (!result.success) console.warn('[Notification] WhatsApp gateway rejected message', { eventKey, userId: user.id });
@@ -1067,6 +1154,49 @@ const driverCanReceiveFreightAlert = (driver: Driver, user: User | undefined, fr
   if (config.fallbackRegion === 'NONE') return false;
   if (config.fallbackRegion === 'CITY') return normalizeGeoText(driver.city) !== '' && normalizeGeoText(driver.city) === normalizeGeoText(freight.origin.city) && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
   return normalizeGeoText(driver.state) !== '' && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
+};
+// Ponto único de alerta "frete ficou disponível" (Fase 1): criação imediata,
+// mudança de status para DISPONIVEL/PUBLICADO, edição que publica e conversão
+// de orçamento passam por aqui. Trava anti-duplicidade persistida por
+// frete×motorista: o mesmo motorista nunca é realertado pelo mesmo frete.
+export const notifyFreightAvailable = (freight: Freight, targetedDriver?: Driver): void => {
+  if (!['DISPONIVEL', 'PUBLICADO'].includes(freight.status)) return;
+  const tenantId = freight.tenantId;
+  const candidates = targetedDriver ? [targetedDriver] : db.drivers.filter(d => d.tenantId === tenantId || db.hasDriverCompanyAccess(d.id, tenantId, false));
+  const eligibleDrivers = candidates
+    .filter(driver => driverCanReceiveFreightAlert(driver, db.users.find(user => user.id === driver.userId), freight, Boolean(targetedDriver)))
+    .filter(driver => !db.freightAlertDispatches.some(entry => entry.freightId === freight.id && entry.driverId === driver.id));
+  if (!eligibleDrivers.length) return;
+  const now = new Date().toISOString();
+  for (const driver of eligibleDrivers) {
+    db.freightAlertDispatches.unshift({ id: randomUUID(), freightId: freight.id, driverId: driver.id, userId: driver.userId, tenantId, createdAt: now });
+  }
+  if (db.freightAlertDispatches.length > 10000) db.freightAlertDispatches.length = 10000;
+  const driverUsers = eligibleDrivers
+    .map(driver => db.users.find(user => user.id === driver.userId))
+    .filter((user): user is User => Boolean(user));
+  void dispatchConfiguredNotification('FRETE_PUBLICADO', driverUsers, {
+    codigoFrete: freight.code,
+    origem: `${freight.origin.city}/${freight.origin.state}`,
+    destino: `${freight.destination.city}/${freight.destination.state}`,
+    valor: `R$ ${freight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+    veiculo: freight.requirements.vehicleType,
+    carga: freight.cargo.description || freight.cargo.type,
+    empresa: freight.tenantName,
+    tenantId: freight.tenantId,
+    freightId: freight.id,
+    eligibleDriverIds: eligibleDrivers.map(driver => driver.id),
+    link: process.env.APP_URL || '',
+    url: `/freights?frete=${encodeURIComponent(freight.id)}`
+  });
+  void sendPushNotificationToUsers(driverUsers, {
+    title: '🚚 Novo Frete Disponível no Atendo One!',
+    body: `${freight.origin.city}/${freight.origin.state} ➡️ ${freight.destination.city}/${freight.destination.state} | R$ ${freight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+    url: `/freights?frete=${encodeURIComponent(freight.id)}`,
+    freightId: freight.id,
+    tag: `freight-${freight.id}`
+  }).catch(() => undefined);
+  void db.persistNow();
 };
 const isPublicTrackingFreight = (freight: Freight) => freight.publicTrackingEnabled !== false && !['RASCUNHO', 'CANCELADO'].includes(freight.status);
 const trackingSubscribers = new Map<string, Set<Response>>();
@@ -4602,34 +4732,7 @@ apiRouter.post('/freights', (req: AuthenticatedRequest, res: Response) => {
     details: `Criou frete ${newFreight.code}: ${newFreight.origin.city}/${newFreight.origin.state} ➡️ ${newFreight.destination.city}/${newFreight.destination.state} por R$ ${newFreight.payment.price.toFixed(2)}`
   });
 
-  // If published, notify only the targeted driver or the eligible drivers of this tenant.
-  if (publishImmediately) {
-    const eligibleDrivers = (targetedDriver ? [targetedDriver] : db.drivers.filter(d => d.tenantId === tenantId || db.hasDriverCompanyAccess(d.id, tenantId, false)))
-      .filter(driver => driverCanReceiveFreightAlert(driver, db.users.find(user => user.id === driver.userId), newFreight, Boolean(targetedDriver)));
-    const driverUsers = eligibleDrivers
-      .map(driver => db.users.find(user => user.id === driver.userId))
-      .filter((user): user is User => Boolean(user));
-    void dispatchConfiguredNotification('FRETE_PUBLICADO', driverUsers, {
-      codigoFrete: newFreight.code,
-      origem: `${newFreight.origin.city}/${newFreight.origin.state}`,
-      destino: `${newFreight.destination.city}/${newFreight.destination.state}`,
-      valor: `R$ ${newFreight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      empresa: newFreight.tenantName,
-      tenantId: newFreight.tenantId,
-      freightId: newFreight.id,
-      eligibleDriverIds: eligibleDrivers.map(driver => driver.id),
-      link: process.env.APP_URL || '',
-      url: `/freights?frete=${encodeURIComponent(newFreight.id)}`
-    });
-    const pushRecipients = driverUsers;
-    void sendPushNotificationToUsers(pushRecipients, {
-      title: '🚚 Novo Frete Disponível no Atendo One!',
-      body: `${newFreight.origin.city}/${newFreight.origin.state} ➡️ ${newFreight.destination.city}/${newFreight.destination.state} | R$ ${newFreight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      url: `/freights?frete=${encodeURIComponent(newFreight.id)}`,
-      freightId: newFreight.id,
-      tag: `freight-${newFreight.id}`
-    }).catch(() => undefined);
-  }
+  if (publishImmediately) notifyFreightAvailable(newFreight, targetedDriver || undefined);
 
   res.status(201).json(newFreight);
 });
@@ -4662,6 +4765,7 @@ apiRouter.put('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
   if (nextTargetedVehicleId && !nextTargetedVehicle) return res.status(400).json({ error: 'Veículo direcionado não pertence ao motorista selecionado ou está inativo.' });
   const nextOperationType = body.operationType !== undefined ? body.operationType : (freight.operationType || 'CARGA_GERAL');
   if (!['CARGA_GERAL', 'LOGISTICA_VEICULOS'].includes(nextOperationType)) return res.status(400).json({ error: 'Tipo de operação inválido.' });
+  const statusBeforeUpdate = freight.status;
   const requestedStatus = body.status !== undefined ? body.status : (body.publishImmediately === true && freight.status === 'RASCUNHO' ? 'DISPONIVEL' : freight.status);
   const nextStatus = requestedStatus as FreightStatus;
   if (nextStatus !== freight.status && !(VALID_STATUS_TRANSITIONS[freight.status] || []).includes(nextStatus)) return res.status(400).json({ error: 'Transição de status inválida. Use o endpoint específico de status para esta operação.' });
@@ -4755,6 +4859,9 @@ apiRouter.put('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
     entityId: freight.id,
     details: `Editou dados do frete ${freight.code}`
   });
+  if (['DISPONIVEL', 'PUBLICADO'].includes(freight.status) && !['DISPONIVEL', 'PUBLICADO'].includes(statusBeforeUpdate)) {
+    notifyFreightAvailable(freight, nextTargetedDriver);
+  }
 
   res.json(freight);
 });
@@ -5037,6 +5144,9 @@ apiRouter.post('/freights/:id/status', (req: AuthenticatedRequest, res: Response
     freightId: freight.id,
     link: process.env.APP_URL || ''
   });
+  if (['DISPONIVEL', 'PUBLICADO'].includes(newStatus) && !['DISPONIVEL', 'PUBLICADO'].includes(currentStatus)) {
+    notifyFreightAvailable(freight);
+  }
   if (newStatus === 'CANCELADO') {
     void dispatchConfiguredNotification('FRETE_CANCELADO', relevantUsers, {
       codigoFrete: freight.code,
@@ -7789,5 +7899,5 @@ apiRouter.post('/budgets/:id/convert', async (req: AuthenticatedRequest, res: Re
   if (!String(budget.destination?.state || '').trim()) missingFields.push('destination.state (UF de destino)');
   if (!(Number(budget.financials?.totalFreight) > 0)) missingFields.push('financials.totalFreight (valor total do frete)');
   if (missingFields.length) return res.status(409).json({ error: `Orçamento aprovado incompleto para virar frete. Campos faltantes: ${missingFields.join(', ')}.`, missingFields });
-  const now = new Date().toISOString(); const inferredCargoType = ['VEICULO', 'GERAL', 'FRAGIL', 'REFRIGERADA', 'PERIGOSA', 'ALIMENTOS', 'CONSTRUCAO', 'MAQUINARIO', 'GRAOS'].includes(String(budget.cargoType || '').toUpperCase()) ? String(budget.cargoType).toUpperCase() : 'GERAL'; const freight: any = { id: randomUUID(), code: `FRT-${new Date().getFullYear()}-${String(db.freights.length + 1).padStart(4, '0')}`, tenantId: budget.tenantId, tenantName: db.tenants.find(t => t.id === budget.tenantId)?.name, origin: budget.origin, destination: budget.destination, distanceKm: budget.distanceKm, routeGeometry: budget.routeGeometry, cargo: { description: budget.cargoType || 'Carga geral', type: inferredCargoType, weightKg: budget.weightKg, volumeCount: budget.quantity, notes: budget.notes, requiresInsurance: Number(budget.insurance || 0) > 0 }, requirements: { vehicleType: budget.vehicleType || 'TRUCK', bodyTypeRequired: budget.bodyType || undefined, bodyTypeOther: budget.bodyType === 'OUTRO' ? budget.bodyTypeOther || undefined : undefined, minCapacityKg: budget.weightKg }, payment: { price: budget.financials.totalFreight, clientRevenue: budget.financials.totalFreight, driverCost: budget.financials.driverPaid, paymentMethod: 'A_VISTA', tollIncluded: Number(budget.tolls || 0) > 0, notes: budget.priceTableReference || budget.notes }, status: 'AGUARDANDO_APROVACAO', statusHistory: [{ status: 'AGUARDANDO_APROVACAO', timestamp: now, changedByUserId: req.user!.id, changedByName: req.user!.name, notes: 'Frete gerado a partir de orçamento e aguardando aprovação administrativa.' }], createdByUserId: req.user!.id, createdByName: req.user!.name, requestedBudgetId: budget.id, createdAt: now, updatedAt: now, customData: { budgetId: budget.id, budgetCode: budget.code, budgetStatus: budget.status, budgetVersion: budget.version, budgetFinancials: budget.financials, budgetTaxes: budget.taxes, budgetExpenses: budget.expenses, source: 'BUDGET_CONVERSION' }, publicTrackingEnabled: false, publicTrackingToken: randomBytes(16).toString('hex') }; db.freights.unshift(freight); budget.convertedFreightId = freight.id; budget.status = 'CONVERTIDO'; budget.updatedAt = now; await db.persistNow(); res.status(201).json({ budget, freightId: freight.id, idempotent: false }); });
+  const now = new Date().toISOString(); const inferredCargoType = ['VEICULO', 'GERAL', 'FRAGIL', 'REFRIGERADA', 'PERIGOSA', 'ALIMENTOS', 'CONSTRUCAO', 'MAQUINARIO', 'GRAOS'].includes(String(budget.cargoType || '').toUpperCase()) ? String(budget.cargoType).toUpperCase() : 'GERAL'; const freight: any = { id: randomUUID(), code: `FRT-${new Date().getFullYear()}-${String(db.freights.length + 1).padStart(4, '0')}`, tenantId: budget.tenantId, tenantName: db.tenants.find(t => t.id === budget.tenantId)?.name, origin: budget.origin, destination: budget.destination, distanceKm: budget.distanceKm, routeGeometry: budget.routeGeometry, cargo: { description: budget.cargoType || 'Carga geral', type: inferredCargoType, weightKg: budget.weightKg, volumeCount: budget.quantity, notes: budget.notes, requiresInsurance: Number(budget.insurance || 0) > 0 }, requirements: { vehicleType: budget.vehicleType || 'TRUCK', bodyTypeRequired: budget.bodyType || undefined, bodyTypeOther: budget.bodyType === 'OUTRO' ? budget.bodyTypeOther || undefined : undefined, minCapacityKg: budget.weightKg }, payment: { price: budget.financials.totalFreight, clientRevenue: budget.financials.totalFreight, driverCost: budget.financials.driverPaid, paymentMethod: 'A_VISTA', tollIncluded: Number(budget.tolls || 0) > 0, notes: budget.priceTableReference || budget.notes }, status: 'AGUARDANDO_APROVACAO', statusHistory: [{ status: 'AGUARDANDO_APROVACAO', timestamp: now, changedByUserId: req.user!.id, changedByName: req.user!.name, notes: 'Frete gerado a partir de orçamento e aguardando aprovação administrativa.' }], createdByUserId: req.user!.id, createdByName: req.user!.name, requestedBudgetId: budget.id, createdAt: now, updatedAt: now, customData: { budgetId: budget.id, budgetCode: budget.code, budgetStatus: budget.status, budgetVersion: budget.version, budgetFinancials: budget.financials, budgetTaxes: budget.taxes, budgetExpenses: budget.expenses, source: 'BUDGET_CONVERSION' }, publicTrackingEnabled: false, publicTrackingToken: randomBytes(16).toString('hex') }; db.freights.unshift(freight); notifyFreightAvailable(freight); budget.convertedFreightId = freight.id; budget.status = 'CONVERTIDO'; budget.updatedAt = now; await db.persistNow(); res.status(201).json({ budget, freightId: freight.id, idempotent: false }); });
 apiRouter.delete('/budgets/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const budget: any = budgetForRequest(req, req.params.id); if (!budget) return res.status(404).json({ error: 'Orçamento não encontrado.' }); if (budget.status === 'CONVERTIDO') return res.status(409).json({ error: 'Orçamento convertido não pode ser apagado.' }); budget.status = 'CANCELADO'; budget.updatedAt = new Date().toISOString(); await db.persistNow(); res.json(budget); });

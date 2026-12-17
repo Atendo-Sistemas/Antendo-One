@@ -203,6 +203,14 @@ export interface NotificationConsent {
 }
 
 export type FreightAlertFallbackRegion = 'CITY' | 'STATE' | 'NONE';
+export interface FreightAlertDispatch {
+  id: string;
+  freightId: string;
+  driverId: string;
+  userId: string;
+  tenantId: string;
+  createdAt: string;
+}
 export interface FreightAlertConfig {
   geographicFilterEnabled: boolean;
   radiusKm: number;
