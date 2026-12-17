@@ -20,3 +20,5 @@ dist/
 tsconfig.tsbuildinfo
 # Artefatos de release na raiz
 /*.zip
+
+dist-server/

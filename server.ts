@@ -191,6 +191,12 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production' || hasDist) {
     console.log('📦 Serving production-bundled static files from /dist');
+    // Nunca servir bundle do servidor nem sourcemaps, mesmo que algum arquivo
+    // .cjs/.map caia dentro de dist/ por engano.
+    app.use((req, res, next) => {
+      if (/\.(?:cjs|map)$/i.test(req.path)) return res.status(404).json({ error: 'Não encontrado.' });
+      return next();
+    });
     app.use(express.static(distPath, {
       index: false,
       setHeaders: (res, filePath) => {

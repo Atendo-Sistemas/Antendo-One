@@ -169,10 +169,11 @@ export const api = {
     return request<{ token: string; refreshToken: string; user: User }>('/auth/verify-otp', { method: 'POST', body: JSON.stringify({ phone, code }) });
   },
   async startFreightInterest(data: any) {
-    return request<{ userId: string }>('/freights/interest', { method: 'POST', body: JSON.stringify(data) });
+    // Conta/vínculo só são criados após o OTP verificado (verifyOtp).
+    return publicRequest<{ success: boolean; message: string }>(`/public/freights/${encodeURIComponent(data.freightId)}/interest`, { method: 'POST', body: JSON.stringify(data) });
   },
-  async completeQuickDriver(userId: string, data: any) {
-    return request<{ driver: Driver }>(`/drivers/${userId}/quick-complete`, { method: 'POST', body: JSON.stringify(data) });
+  async completeQuickDriver(_userId: string, data: any) {
+    return request<{ success: boolean; status: string; message: string }>(`/public/freights/${encodeURIComponent(data.freightId)}/interest/complete`, { method: 'POST', body: JSON.stringify(data) });
   },
   subscribePublicTracking(token: string, callback: (update: any) => void) {
     try {

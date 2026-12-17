@@ -33,8 +33,8 @@ const authenticatedRegisterPos = api.indexOf("apiRouter.post('/drivers/register'
 assert.ok(authMiddlewarePos >= 0 && authenticatedRegisterPos > authMiddlewarePos, 'Cadastro administrativo deve estar após autenticação.');
 const legacyRoute = section(api, '// Legacy public driver route disabled', '/* =========================================================================\n   2. TENANTS & SAAS MANAGEMENT');
 assert.match(legacyRoute, /status\(410\)/);
-assert.match(api, /user = \{ id: userId, tenantId: null, name, email/);
-assert.match(api, /driver = \{ id: driverId, userId, tenantId: null, name/);
+assert.match(api, /createdUser = \{ id: userId, tenantId: null, name: pending\.name, email/);
+assert.match(api, /createdDriver = \{ id: driverId, userId, tenantId: null, name: pending\.name/);
 assert.match(api, /const duplicateUser = db\.users\.find/);
 assert.match(api, /const duplicateDriver = db\.drivers\.find/);
 assert.match(api, /const duplicatePlate = plate && db\.vehicles\.some/);
@@ -91,7 +91,7 @@ assert.match(interestUi, /termsAccepted/, 'Fluxo de cadastro deve manter aceite 
 assert.match(api, /driverId: driver\.id, tenantId: null, type:/, 'Veículo criado no interesse deve ser global do motorista.');
 assert.match(api, /const newVehicle: Vehicle \| undefined = hasVehicle \?/, 'Cadastro administrativo deve manter veículo opcional.');
 assert.match(api, /if \(newVehicle\) db\.vehicles\.push\(newVehicle\)/, 'Veículo só deve ser criado quando informado.');
-assert.match(api, /vehicle\.tenantId === null && db\.hasDriverCompanyAccess/, 'Empresas devem acessar veículo global somente por vínculo.');
+assert.match(api, /vehicle\.tenantId === null && driverApprovedForTenant\(vehicle\.driverId, tenantId\)/, 'Empresas devem acessar veículo global somente por vínculo aprovado.');
 assert.match(types, /export interface Vehicle[\s\S]*tenantId: string \| null;/, 'Vehicle deve admitir identidade global sem tenant.');
 assert.ok(!api.includes('db.vehicles.splice'), 'Exclusão de veículo não pode remover o registro físico.');
 assert.ok(!api.includes('db.freights.splice'), 'Exclusão de frete não pode remover documentos ou histórico.');

@@ -362,6 +362,15 @@ const canAssignUserRole = (actor: User | undefined, targetRole: unknown): target
   return DIRECTORY_ADMIN_ROLES.includes(actor.role);
 };
 
+// Hierarquia de papéis para edição/bloqueio de usuários (PR segurança 2026-12-17):
+// ADMIN não altera senha/papel/status nem bloqueia dono (EMPRESA_SUPER_ADMIN)
+// ou nível >= ao dele; senha de terceiro só dono da empresa ou SUPER_ADMIN.
+const ROLE_RANK: Record<string, number> = { MOTORISTA: 1, USUARIO: 1, SUPERVISOR: 2, ADMIN: 3, EMPRESA_SUPER_ADMIN: 4, SUPER_ADMIN: 5 };
+const roleRank = (role: unknown): number => ROLE_RANK[String(role || '')] || 0;
+// Comparação de tenant nunca casa null com null: usuário global (tenantId=null,
+// ex.: motorista da vitrine) não pertence a nenhuma empresa.
+const sameTenantId = (a: unknown, b: unknown): boolean => Boolean(a && b && a === b);
+
 const VALID_STATUS_TRANSITIONS: Record<FreightStatus, FreightStatus[]> = {
   RASCUNHO: ['AGUARDANDO_APROVACAO', 'CANCELADO'],
   AGUARDANDO_APROVACAO: ['APROVADO', 'CANCELADO'],
@@ -552,6 +561,17 @@ function sanitizeDriverLookup(driver: Driver): any {
     state: driver.state,
     status: driver.status
   };
+}
+
+// Vínculo APROVADO é o único que libera cadastro completo do motorista para a
+// empresa. Cadastro legado direto (driver.tenantId === empresa) só conta como
+// aprovado quando não existe vínculo da empresa em outro estado (PENDENTE etc.).
+function driverApprovedForTenant(driverId: string, tenantId: string, freightId?: string): boolean {
+  if (!driverId || !tenantId) return false;
+  if (db.hasDriverCompanyAccess(driverId, tenantId, false, freightId)) return true;
+  const driver = db.drivers.find(item => item.id === driverId);
+  if (!driver || driver.tenantId !== tenantId) return false;
+  return !db.driverCompanyLinks.some(link => link.driverId === driverId && link.tenantId === tenantId && link.scope === 'EMPRESA' && link.status !== 'APROVADO');
 }
 
 function safeSupportIdentity(user: User): Pick<User, 'id' | 'name' | 'email' | 'role' | 'tenantId'> {
@@ -1110,9 +1130,40 @@ const driverCanSeeFreightPrice = (driverId: string | undefined, freight: Freight
   if (!driverId) return false;
   return db.driverCompanyLinks.some(link => link.driverId === driverId && link.tenantId === freight.tenantId && link.status === 'APROVADO' && (link.scope === 'EMPRESA' || (link.scope === 'FRETE' && link.freightId === freight.id && freight.publicPriceVisibleToRegistered === true)));
 };
-const redactDriverFreightPayment = (freight: Freight, driverId: string | undefined): Freight => driverCanSeeFreightPrice(driverId, freight)
-  ? freight
-  : { ...freight, payment: { ...freight.payment, price: undefined, clientRevenue: undefined, driverCost: undefined, notes: undefined } } as any;
+// Formato redigido do frete para motorista: nunca receita do cliente, margem,
+// notas internas nem financeiro do orçamento. Contatos de coleta/entrega só
+// depois do aceite/atribuição a ele. Empresa/admin continuam vendo completo.
+const redactDriverFreightPayment = (freight: Freight, driverId: string | undefined): Freight => {
+  const assignedToDriver = Boolean(driverId && freight.assignedDriverId === driverId);
+  const canSeePrice = driverCanSeeFreightPrice(driverId, freight);
+  const stripContact = (location: Freight['origin']) => assignedToDriver ? { ...location } : { ...location, contactName: undefined, contactPhone: undefined };
+  const customData = freight.customData ? Object.fromEntries(Object.entries(freight.customData).filter(([key]) => !/budget(financials|taxes|expenses)|margin|margem|lucro|profit|clientrevenue|receita|internal|interna/i.test(key))) : freight.customData;
+  return {
+    ...freight,
+    origin: stripContact(freight.origin),
+    destination: stripContact(freight.destination),
+    cargo: { ...freight.cargo, notes: undefined },
+    payment: {
+      ...freight.payment,
+      price: canSeePrice ? freight.payment.price : undefined,
+      driverCost: canSeePrice ? freight.payment.driverCost : undefined,
+      clientRevenue: undefined,
+      notes: undefined
+    },
+    statusHistory: (freight.statusHistory || []).map(entry => ({ ...entry, notes: undefined })),
+    customData,
+    assignedDriverPhone: assignedToDriver ? freight.assignedDriverPhone : undefined,
+    targetedDriverPhone: freight.targetedDriverId === driverId ? freight.targetedDriverPhone : undefined,
+    publicTrackingToken: undefined,
+    publicTrackingExpiresAt: undefined,
+    publicTrackingRevokedAt: undefined
+  } as any;
+};
+// Motorista só enxerga frete DISPONIVEL (com vínculo aprovado) ou atribuído a ele.
+const driverCanViewFreight = (driverId: string | undefined, freight: Freight): boolean => Boolean(driverId) && (
+  freight.assignedDriverId === driverId ||
+  (freight.status === 'DISPONIVEL' && db.hasDriverCompanyAccess(driverId!, freight.tenantId, false, freight.id))
+);
 const isPublicFreight = (freight: Freight) => {
   const expiresAt = freight.origin.date ? new Date(`${freight.origin.date}T23:59:59`) : null;
   return freight.publicListingEnabled === true && ['DISPONIVEL', 'PUBLICADO'].includes(freight.status) && (!expiresAt || expiresAt.getTime() >= Date.now());
@@ -1268,7 +1319,59 @@ export const notifyFreightAvailable = (freight: Freight, targetedDriver?: Driver
   void db.persistNow();
 };
 const isPublicTrackingFreight = (freight: Freight) => freight.publicTrackingEnabled !== false && !['RASCUNHO', 'CANCELADO'].includes(freight.status);
+// Expiração padrão do token público: fim da entrega + 7 dias. Antes da entrega
+// não expira por padrão; expiração explícita gravada continua valendo.
+const PUBLIC_TRACKING_EXPIRY_AFTER_DELIVERY_MS = 7 * 24 * 60 * 60 * 1000;
+const publicTrackingExpiresAtMs = (freight: Freight): number | null => {
+  if (freight.publicTrackingExpiresAt) {
+    const explicit = new Date(freight.publicTrackingExpiresAt).getTime();
+    return Number.isFinite(explicit) ? explicit : null;
+  }
+  const deliveredAt = freight.deliveredAt || freight.completedAt;
+  if (!deliveredAt) return null;
+  const deliveredMs = new Date(deliveredAt).getTime();
+  return Number.isFinite(deliveredMs) ? deliveredMs + PUBLIC_TRACKING_EXPIRY_AFTER_DELIVERY_MS : null;
+};
+const publicTrackingTokenValid = (freight: Freight): boolean => {
+  if (freight.publicTrackingRevokedAt) return false;
+  const expiresAtMs = publicTrackingExpiresAtMs(freight);
+  return expiresAtMs === null || expiresAtMs > Date.now();
+};
 const trackingSubscribers = new Map<string, Set<Response>>();
+// Proxies Mapbox públicos: limite dedicado por IP bem menor que o limite
+// geral da API (240/min) + cache de respostas repetidas (acerto de cache não
+// consome limite nem chama o Mapbox).
+const PUBLIC_MAPBOX_RATE_LIMIT_PER_MINUTE = 30;
+const PUBLIC_MAPBOX_CACHE_TTL_MS = 10 * 60 * 1000;
+const publicMapboxCache = new Map<string, { expiresAt: number; value: unknown }>();
+const publicMapboxRate = new Map<string, { windowStart: number; count: number }>();
+const publicMapboxCacheGet = (key: string): unknown | undefined => {
+  const entry = publicMapboxCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) { publicMapboxCache.delete(key); return undefined; }
+  return entry.value;
+};
+const publicMapboxCacheSet = (key: string, value: unknown) => {
+  if (publicMapboxCache.size >= 1000) {
+    const now = Date.now();
+    for (const [cacheKey, entry] of publicMapboxCache) if (entry.expiresAt <= now) publicMapboxCache.delete(cacheKey);
+    if (publicMapboxCache.size >= 1000) publicMapboxCache.delete(publicMapboxCache.keys().next().value as string);
+  }
+  publicMapboxCache.set(key, { expiresAt: Date.now() + PUBLIC_MAPBOX_CACHE_TTL_MS, value });
+};
+const publicMapboxRateLimited = (req: Request): boolean => {
+  const ip = requestIp(req) || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const current = publicMapboxRate.get(ip);
+  if (!current || now - current.windowStart >= 60_000) {
+    publicMapboxRate.set(ip, { windowStart: now, count: 1 });
+    if (publicMapboxRate.size > 10000) for (const [key, value] of publicMapboxRate) if (now - value.windowStart >= 60_000) publicMapboxRate.delete(key);
+    return false;
+  }
+  current.count += 1;
+  return current.count > PUBLIC_MAPBOX_RATE_LIMIT_PER_MINUTE;
+};
+const mapboxRateLimitResponse = (res: Response) => res.status(429).json({ error: 'Muitas consultas de endereço/rota nesta conexão. Aguarde um minuto e tente novamente.' });
   const normalizeMapboxFeatures = (features: any[]) => features.filter((item: any) => {
     const coordinates = item.geometry?.coordinates || item.center;
     return Array.isArray(coordinates) && coordinates.length >= 2 && Number.isFinite(Number(coordinates[0])) && Number.isFinite(Number(coordinates[1]));
@@ -1319,10 +1422,16 @@ const trackingSubscribers = new Map<string, Set<Response>>();
   const handleGeocode = async (req: AuthenticatedRequest, res: Response) => {
     const query = String(req.query.q || '').trim().slice(0, 180);
     if (query.length < 3) return res.json([]);
+    const cacheKey = `geocode:${query.toLowerCase()}`;
+    const cached = publicMapboxCacheGet(cacheKey);
+    if (cached !== undefined) return res.json(cached);
+    if (publicMapboxRateLimited(req)) return mapboxRateLimitResponse(res);
     const token = db.saasGlobalConfig.mapboxConfig?.apiKey || process.env.MAPBOX_ACCESS_TOKEN || '';
     if (!token) return res.status(503).json({ error: 'Mapbox não configurado.' });
     try {
-      return res.json(await geocodeWithMapbox(query, token));
+      const results = await geocodeWithMapbox(query, token);
+      publicMapboxCacheSet(cacheKey, results);
+      return res.json(results);
     } catch {
       return res.status(502).json({ error: 'Falha de comunicação com o Mapbox.' });
     }
@@ -1334,19 +1443,27 @@ apiRouter.get('/mapbox/directions', async (req: AuthenticatedRequest, res: Respo
   const origin = String(req.query.origin || '').split(',').map(Number); const destination = String(req.query.destination || '').split(',').map(Number);
   const token = db.saasGlobalConfig.mapboxConfig?.apiKey || process.env.MAPBOX_ACCESS_TOKEN || '';
   if (origin.length !== 2 || destination.length !== 2 || origin.some(Number.isNaN) || destination.some(Number.isNaN)) return res.status(400).json({ error: 'Coordenadas de origem e destino inválidas.' });
+  const cacheKey = `directions:${origin.map(value => value.toFixed(5)).join(',')};${destination.map(value => value.toFixed(5)).join(',')}`;
+  const cached = publicMapboxCacheGet(cacheKey);
+  if (cached !== undefined) return res.json(cached);
+  if (publicMapboxRateLimited(req)) return mapboxRateLimitResponse(res);
   if (!token) return res.status(503).json({ error: 'Mapbox não configurado.' });
-  try { const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.join(',')};${destination.join(',')}?overview=full&geometries=geojson&access_token=${encodeURIComponent(token)}`); const data: any = await response.json().catch(() => ({})); if (!response.ok || !data.routes?.[0]) return res.status(502).json({ error: 'Não foi possível calcular a rota no Mapbox.' }); const route = data.routes[0]; return res.json({ distanceKm: Number(route.distance || 0) / 1000, estimatedMinutes: Number(route.duration || 0) / 60, geometry: route.geometry || null, source: 'MAPBOX' }); } catch { return res.status(502).json({ error: 'Falha de comunicação com o Mapbox.' }); }
+  try { const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.join(',')};${destination.join(',')}?overview=full&geometries=geojson&access_token=${encodeURIComponent(token)}`); const data: any = await response.json().catch(() => ({})); if (!response.ok || !data.routes?.[0]) return res.status(502).json({ error: 'Não foi possível calcular a rota no Mapbox.' }); const route = data.routes[0]; const payload = { distanceKm: Number(route.distance || 0) / 1000, estimatedMinutes: Number(route.duration || 0) / 60, geometry: route.geometry || null, source: 'MAPBOX' }; publicMapboxCacheSet(cacheKey, payload); return res.json(payload); } catch { return res.status(502).json({ error: 'Falha de comunicação com o Mapbox.' }); }
   });
 apiRouter.get('/public/mapbox/geocode', async (req: AuthenticatedRequest, res: Response) => {
   const query = String(req.query.q || '').trim().slice(0, 180);
   const token = db.saasGlobalConfig.mapboxConfig?.apiKey || process.env.MAPBOX_ACCESS_TOKEN || '';
   if (query.length < 3) return res.json([]);
+  const cacheKey = `public-geocode:${query.toLowerCase()}`;
+  const cached = publicMapboxCacheGet(cacheKey);
+  if (cached !== undefined) return res.json(cached);
+  if (publicMapboxRateLimited(req)) return mapboxRateLimitResponse(res);
   if (!token) return res.status(503).json({ error: 'Mapbox não configurado.' });
   try {
     const response = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?country=br&language=pt-BR&limit=5&access_token=${encodeURIComponent(token)}`);
     if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar o Mapbox.' });
     const data = await response.json() as { features?: Array<{ id: string; place_name: string; center?: [number, number]; text?: string; address?: string; properties?: { address?: string }; context?: Array<{ id: string; text: string }> }> };
-    return res.json((data.features || []).filter(item => item.center).map(item => {
+    const results = (data.features || []).filter(item => item.center).map(item => {
       const context = item.context || [];
       const find = (prefix: string) => context.find(c => c.id.startsWith(prefix))?.text;
       // In Mapbox v5, `address` is often only the house number and `text` is
@@ -1358,7 +1475,9 @@ apiRouter.get('/public/mapbox/geocode', async (req: AuthenticatedRequest, res: R
       const streetParts = street.split(/\s+/).map(part => part.replace(/[,.]$/, ''));
       const address = number && !streetParts.includes(number) ? `${street} ${number}` : street;
       return { id: item.id, placeName: item.place_name, address, number, neighborhood: find('neighborhood') || find('locality'), zipCode: find('postcode'), city: find('place') || find('district'), state: find('region'), lng: item.center![0], lat: item.center![1] };
-    }));
+    });
+    publicMapboxCacheSet(cacheKey, results);
+    return res.json(results);
   } catch {
     return res.status(502).json({ error: 'Falha de comunicação com o Mapbox.' });
   }
@@ -1421,18 +1540,25 @@ const publicTrackingPayload = (freight: Freight) => {
     statusUpdatedAt: freight.updatedAt
   };
 };
+// Mesma política para GET e SSE: token válido, não revogado/expirado e
+// rastreamento público ligado na empresa (ou no padrão global).
+const resolvePublicTrackingFreight = (token: string): Freight | undefined => {
+  if (!/^[a-f0-9]{32}$/i.test(token)) return undefined;
+  const freight = db.freights.find(item => (isPublicFreight(item) || isPublicTrackingFreight(item)) && item.publicTrackingToken === token && publicTrackingTokenValid(item));
+  if (!freight) return undefined;
+  const tenantPolicy = db.tenants.find(tenant => tenant.id === freight.tenantId)?.publicTracking;
+  if (tenantPolicy?.enabled === false || (!tenantPolicy && db.saasGlobalConfig.publicTracking?.enabled === false)) return undefined;
+  return freight;
+};
 apiRouter.get('/public/tracking/:token', (req: AuthenticatedRequest, res: Response) => {
   const token = String(req.params.token || '').trim();
-  if (!/^[a-f0-9]{32}$/i.test(token)) return res.status(404).json({ error: 'Rastreamento público não encontrado ou encerrado.' });
-  const freight = db.freights.find(item => (isPublicFreight(item) || isPublicTrackingFreight(item)) && item.publicTrackingToken === token && !item.publicTrackingRevokedAt && (!item.publicTrackingExpiresAt || new Date(item.publicTrackingExpiresAt).getTime() > Date.now()));
+  const freight = resolvePublicTrackingFreight(token);
   if (!freight) return res.status(404).json({ error: 'Rastreamento público não encontrado ou encerrado.' });
-  const tenantPolicy = db.tenants.find(tenant => tenant.id === freight['tenant' + 'Id'])?.publicTracking;
-  if (tenantPolicy?.enabled === false || (!tenantPolicy && db.saasGlobalConfig.publicTracking?.enabled === false)) return res.status(404).json({ error: 'Rastreamento público desativado.' });
   return res.json(publicTrackingPayload(freight));
 });
 apiRouter.get('/public/tracking/:token/events', (req: AuthenticatedRequest, res: Response) => {
   const token = String(req.params.token || '').trim();
-  const freight = db.freights.find(item => item.publicTrackingToken === token && isPublicTrackingFreight(item) && !item.publicTrackingRevokedAt && (!item.publicTrackingExpiresAt || new Date(item.publicTrackingExpiresAt).getTime() > Date.now()));
+  const freight = resolvePublicTrackingFreight(token);
   if (!freight) return res.status(404).json({ error: 'Rastreamento público não encontrado ou encerrado.' });
   res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('Cache-Control', 'no-cache, no-transform'); res.setHeader('Connection', 'keep-alive'); res.flushHeaders?.();
   const listeners = trackingSubscribers.get(token) || new Set<Response>(); listeners.add(res); trackingSubscribers.set(token, listeners);
@@ -1470,58 +1596,127 @@ apiRouter.get('/public/expenses/:token', (req: AuthenticatedRequest, res: Respon
     createdAt: report.createdAt
   });
 });
-apiRouter.post('/public/freights/:id/interest', async (req: AuthenticatedRequest, res: Response) => {
+// Interesse público em frete: NADA é criado (conta, motorista, interesse ou
+// vínculo) antes do OTP verificado. A solicitação fica pendente só em memória;
+// a materialização acontece no /auth/verify-otp, com rollback se falhar.
+const PUBLIC_INTEREST_RATE_WINDOW_MS = 10 * 60 * 1000;
+const publicFreightInterestIpLimiter = rateLimit({
+  windowMs: PUBLIC_INTEREST_RATE_WINDOW_MS,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Muitas solicitações de interesse nesta conexão. Aguarde alguns minutos antes de tentar novamente.' }
+});
+interface PendingFreightInterest {
+  freightId: string;
+  name: string;
+  phone: string;
+  code: string;
+  expiresAt: number;
+  failedAttempts: number;
+}
+const pendingFreightInterests = new Map<string, PendingFreightInterest>();
+
+// Cria conta/vínculo/interesse após OTP verificado. Não sobrescreve nome de
+// cadastro existente. Em qualquer falha, desfaz o que foi criado (rollback).
+function materializeFreightInterest(pending: PendingFreightInterest, ip?: string): { user: User } | { error: string; status: number } {
+  const freight = db.freights.find(item => item.id === pending.freightId);
+  if (!freight || !isPublicFreight(freight) || freight.publicInterestEnabled === false) {
+    return { error: 'Frete público não encontrado ou interesse encerrado.', status: 409 };
+  }
+  const cleanPhone = normalizePhoneForLookup(pending.phone);
+  const phoneMatches = db.users.filter(user => normalizePhoneForLookup(user.phone) === cleanPhone);
+  if (phoneMatches.length > 1) return { error: 'Este telefone está associado a mais de uma conta. Solicite suporte para evitar uma vinculação incorreta.', status: 409 };
+  const existingUser = phoneMatches[0];
+  if (existingUser && existingUser.role !== 'MOTORISTA') return { error: 'Este telefone já está associado a outro tipo de conta e não pode ser duplicado como motorista.', status: 409 };
+  if (existingUser?.status === 'BLOQUEADO') return { error: 'Sua conta está bloqueada. Entre em contato com o administrador.', status: 403 };
+  let driver = existingUser?.driverId ? db.drivers.find(item => item.id === existingUser!.driverId || item.userId === existingUser!.id) : undefined;
+  if (existingUser && !driver) return { error: 'Este telefone está associado a uma conta de motorista sem perfil completo. Solicite suporte.', status: 409 };
+  if (driver) {
+    const existingInterest = db.freightInterests.find(item => item.freightId === freight.id && item.driverId === driver!.id && ['PENDENTE', 'APROVADO'].includes(item.status));
+    if (existingInterest) return { error: existingInterest.status === 'APROVADO' ? 'Este motorista já foi aprovado para o frete.' : 'Já existe uma solicitação pendente para este frete.', status: 409 };
+    const companyLink = db.getDriverCompanyLink(driver.id, freight.tenantId);
+    const freightLink = db.getDriverCompanyLink(driver.id, freight.tenantId, freight.id);
+    if (companyLink?.status === 'BLOQUEADO' || freightLink?.status === 'BLOQUEADO') return { error: 'A empresa bloqueou novas solicitações deste motorista.', status: 403 };
+  }
+  const now = new Date().toISOString();
+  let createdUser: User | undefined;
+  let createdDriver: Driver | undefined;
+  let createdInterest: FreightInterest | undefined;
+  let createdLinkId: string | undefined;
+  const previousLink = driver ? db.getDriverCompanyLink(driver.id, freight.tenantId, freight.id) : undefined;
+  const previousLinkSnapshot = previousLink ? { ...previousLink } : undefined;
+  try {
+    let user = existingUser;
+    if (!user) {
+      const userId = `user-driver-public-${randomUUID()}`;
+      const driverId = `driver-public-${randomUUID()}`;
+      createdUser = { id: userId, tenantId: null, name: pending.name, email: '', phone: pending.phone, role: 'MOTORISTA', status: 'PENDENTE', accountType: 'REAL', readOnly: false, driverId, lastLoginAt: null, createdAt: now } as User;
+      createdDriver = { id: driverId, userId, tenantId: null, name: pending.name, cpf: '', rg: '', birthDate: '', phone: pending.phone, email: '', zipCode: '', address: '', city: '', state: '', cnh: '', cnhCategory: 'B', cnhExpiresAt: '', status: 'PENDENTE', rating: 0, completedTrips: 0, vehiclesCount: 0, createdAt: now } as Driver;
+      db.users.push(createdUser);
+      db.drivers.push(createdDriver);
+      user = createdUser;
+      driver = createdDriver;
+    } else if (driver && !driver.name) {
+      driver.name = pending.name;
+    }
+    if (!driver || !user) throw new Error('Não foi possível preparar o cadastro do motorista.');
+    createdInterest = { id: `freight-interest-${randomUUID()}`, freightId: freight.id, driverId: driver.id, userId: user.id, tenantId: freight.tenantId, status: 'PENDENTE', profileCompleted: false, createdAt: now, updatedAt: now };
+    db.freightInterests.unshift(createdInterest);
+    const link = db.upsertDriverCompanyLink({ driverId: driver.id, tenantId: freight.tenantId, status: 'PENDENTE', scope: 'FRETE', source: 'FREIGHT_INTEREST', freightId: freight.id });
+    if (!previousLink) createdLinkId = link.id;
+    db.addAuditLog({ ip, tenantId: freight.tenantId, userId: user.id, userName: user.name, userRole: 'MOTORISTA', action: 'INTERESSE_FRETE', entity: 'FreightInterest', entityId: createdInterest.id, details: `Solicitação de interesse no frete ${freight.code} criada após validação do telefone para análise da empresa.` });
+    return { user };
+  } catch (error) {
+    // Rollback completo do que esta chamada criou.
+    if (createdInterest) db.freightInterests = db.freightInterests.filter(item => item.id !== createdInterest!.id);
+    if (createdLinkId) db.driverCompanyLinks = db.driverCompanyLinks.filter(item => item.id !== createdLinkId);
+    else if (previousLink && previousLinkSnapshot) Object.assign(previousLink, previousLinkSnapshot);
+    if (createdDriver) db.drivers = db.drivers.filter(item => item.id !== createdDriver!.id);
+    if (createdUser) db.users = db.users.filter(item => item.id !== createdUser!.id);
+    return { error: 'Não foi possível concluir a solicitação de interesse. Tente novamente.', status: 500 };
+  }
+}
+
+apiRouter.post('/public/freights/:id/interest', publicFreightInterestIpLimiter, async (req: AuthenticatedRequest, res: Response) => {
   const freight = db.freights.find(item => item.id === req.params.id);
   if (!freight || !isPublicFreight(freight)) return res.status(404).json({ error: 'Frete público não encontrado ou encerrado.' });
-  const name = String(req.body?.name || '').trim();
+  if (freight.publicInterestEnabled === false) return res.status(403).json({ error: 'A empresa encerrou as solicitações de interesse neste frete.' });
+  const name = String(req.body?.name || '').trim().slice(0, 160);
   const phone = String(req.body?.phone || '').trim();
   if (name.length < 5 || normalizePublicIdentity(phone).length < 10) return res.status(400).json({ error: 'Informe nome completo e telefone válido.' });
   if (req.body?.termsAccepted !== true || req.body?.privacyAccepted !== true) return res.status(400).json({ error: 'É necessário aceitar os Termos de Uso e a Política de Privacidade.' });
   const cleanPhone = normalizePhoneForLookup(phone);
+  if (!isValidBrazilianLoginPhone(cleanPhone)) return res.status(400).json({ error: 'Informe um telefone brasileiro válido com DDD.' });
   const lastInterestAttempt = publicInterestAttempts.get(cleanPhone);
   if (lastInterestAttempt && Date.now() - lastInterestAttempt < PUBLIC_INTEREST_RATE_WINDOW_MS) return res.status(429).json({ error: 'Já recebemos uma solicitação para este telefone. Aguarde alguns minutos antes de tentar novamente.' });
-  publicInterestAttempts.set(cleanPhone, Date.now());
-  if (publicInterestAttempts.size > 10000) { for (const [key, timestamp] of publicInterestAttempts) if (Date.now() - timestamp >= PUBLIC_INTEREST_RATE_WINDOW_MS) publicInterestAttempts.delete(key); }
+  // Pré-checagens sem mutar nada (nome de cadastro existente nunca é tocado).
   const phoneMatches = db.users.filter(user => normalizePhoneForLookup(user.phone) === cleanPhone);
   if (phoneMatches.length > 1) return res.status(409).json({ error: 'Este telefone está associado a mais de uma conta. Solicite suporte para evitar uma vinculação incorreta.' });
   const phoneOwner = phoneMatches[0];
   if (phoneOwner && phoneOwner.role !== 'MOTORISTA') return res.status(409).json({ error: 'Este telefone já está associado a outro tipo de conta e não pode ser duplicado como motorista.' });
-  const existingUser = phoneOwner;
-  let driver = existingUser?.driverId ? db.drivers.find(item => item.id === existingUser!.driverId || item.userId === existingUser!.id) : undefined;
-  let user = existingUser;
-  const now = new Date().toISOString();
-  if (user && !driver) return res.status(409).json({ error: 'Este telefone está associado a uma conta de motorista sem perfil completo. Solicite suporte.' });
-  if (!user) {
-    const userId = `user-driver-public-${Date.now()}`;
-    const driverId = `driver-public-${Date.now()}`;
-    user = { id: userId, tenantId: null, name, email: '', phone, role: 'MOTORISTA', status: 'PENDENTE', accountType: 'REAL', readOnly: false, driverId, lastLoginAt: null, createdAt: now } as User;
-    driver = { id: driverId, userId, tenantId: null, name, cpf: '', rg: '', birthDate: '', phone, email: '', zipCode: '', address: '', city: '', state: '', cnh: '', cnhCategory: 'B', cnhExpiresAt: '', status: 'PENDENTE', rating: 0, completedTrips: 0, vehiclesCount: 0, createdAt: now } as Driver;
-    db.users.push(user);
-    db.drivers.push(driver);
-  } else {
-    user.name = name;
-    if (driver && !driver.name) driver.name = name;
+  const existingDriver = phoneOwner?.driverId ? db.drivers.find(item => item.id === phoneOwner!.driverId || item.userId === phoneOwner!.id) : undefined;
+  if (phoneOwner && !existingDriver) return res.status(409).json({ error: 'Este telefone está associado a uma conta de motorista sem perfil completo. Solicite suporte.' });
+  if (existingDriver) {
+    const existingInterest = db.freightInterests.find(item => item.freightId === freight.id && item.driverId === existingDriver.id && ['PENDENTE', 'APROVADO'].includes(item.status));
+    if (existingInterest) return res.status(409).json({ error: existingInterest.status === 'APROVADO' ? 'Este motorista já foi aprovado para o frete.' : 'Já existe uma solicitação pendente para este frete.' });
+    const companyLink = db.getDriverCompanyLink(existingDriver.id, freight.tenantId);
+    const freightLink = db.getDriverCompanyLink(existingDriver.id, freight.tenantId, freight.id);
+    if (companyLink?.status === 'BLOQUEADO' || freightLink?.status === 'BLOQUEADO') return res.status(403).json({ error: 'A empresa bloqueou novas solicitações deste motorista.' });
   }
-  if (!driver || !user) return res.status(500).json({ error: 'Não foi possível preparar o cadastro do motorista.' });
-  const existingInterest = db.freightInterests.find(item => item.freightId === freight.id && item.driverId === driver!.id && ['PENDENTE', 'APROVADO'].includes(item.status));
-  if (existingInterest) return res.status(409).json({ error: existingInterest.status === 'APROVADO' ? 'Este motorista já foi aprovado para o frete.' : 'Já existe uma solicitação pendente para este frete.' });
-  const companyLink = db.getDriverCompanyLink(driver.id, freight.tenantId);
-  const freightLink = db.getDriverCompanyLink(driver.id, freight.tenantId, freight.id);
-  if (companyLink?.status === 'BLOQUEADO' || freightLink?.status === 'BLOQUEADO') return res.status(403).json({ error: 'A empresa bloqueou novas solicitações deste motorista.' });
-  const interest: FreightInterest = { id: `freight-interest-${Date.now()}`, freightId: freight.id, driverId: driver.id, userId: user.id, tenantId: freight.tenantId, status: 'PENDENTE', profileCompleted: false, createdAt: now, updatedAt: now };
-  db.freightInterests.unshift(interest);
-  db.upsertDriverCompanyLink({ driverId: driver.id, tenantId: freight.tenantId, status: 'PENDENTE', scope: 'FRETE', source: 'FREIGHT_INTEREST', freightId: freight.id });
-  db.addAuditLog({ ip: requestIp(req), tenantId: freight.tenantId, userId: user.id, userName: name, userRole: 'MOTORISTA', action: 'INTERESSE_FRETE', entity: 'FreightInterest', entityId: interest.id, details: `Solicitação de interesse no frete ${freight.code} criada para análise da empresa.` });
+  publicInterestAttempts.set(cleanPhone, Date.now());
+  if (publicInterestAttempts.size > 10000) { for (const [key, timestamp] of publicInterestAttempts) if (Date.now() - timestamp >= PUBLIC_INTEREST_RATE_WINDOW_MS) publicInterestAttempts.delete(key); }
   const code = randomInt(100000, 1000000).toString();
-  const expiresAt = Date.now() + 5 * 60 * 1000;
-  activeOTPs.set(cleanPhone, { code, expiresAt, failedAttempts: 0 });
-  activeOTPs.set(user.id, { code, expiresAt, failedAttempts: 0 });
-  const waResult = await sendToWhatsAppGateway(resolveWhatsAppConfig(freight.tenantId), { number: cleanPhone, body: `Atendo One: seu código para concluir o cadastro de interesse no frete ${freight.code} é ${code}. Válido por 5 minutos.`, externalKey: `freight-interest-${Date.now()}` });
-  await db.persistNow();
-  if (!waResult.success) return res.status(502).json({ error: 'Não foi possível enviar o código pelo WhatsApp. Solicite novamente em alguns instantes.' });
-  res.status(201).json({ success: true, userId: user.id, message: 'Código enviado pelo WhatsApp. Valide o telefone para continuar.' });
+  pendingFreightInterests.set(cleanPhone, { freightId: freight.id, name, phone, code, expiresAt: Date.now() + 5 * 60 * 1000, failedAttempts: 0 });
+  const waResult = await sendToWhatsAppGateway(resolveWhatsAppConfig(freight.tenantId), { number: cleanPhone, body: `Atendo One: seu código para concluir o cadastro de interesse no frete ${freight.code} é ${code}. Válido por 5 minutos.`, externalKey: `freight-interest-${randomUUID()}` });
+  if (!waResult.success) {
+    // Rollback: nenhuma conta/vínculo foi criado e a pendência é descartada.
+    pendingFreightInterests.delete(cleanPhone);
+    publicInterestAttempts.delete(cleanPhone);
+    return res.status(502).json({ error: 'Não foi possível enviar o código pelo WhatsApp. Solicite novamente em alguns instantes.' });
+  }
+  res.status(201).json({ success: true, message: 'Código enviado pelo WhatsApp. Valide o telefone para continuar.' });
 });
-const PUBLIC_INTEREST_RATE_WINDOW_MS = 10 * 60 * 1000;
 const publicDriverRegistrationLimiter = rateLimit({
   windowMs: PUBLIC_INTEREST_RATE_WINDOW_MS,
   limit: 5,
@@ -1858,7 +2053,10 @@ apiRouter.get('/driver-company-links', (req: AuthenticatedRequest, res: Response
   if (req.user?.role !== 'SUPER_ADMIN' && !tenantId) return res.status(403).json({ error: 'Empresa não identificada.' });
   const links = db.getCompanyDriverLinks(tenantId).map(link => {
     const sourceDriver = db.drivers.find(item => item.id === link.driverId);
-    const driver = sourceDriver ? {
+    // Vínculo não aprovado (PENDENTE/RECUSADO/BLOQUEADO): só dados mascarados,
+    // como no lookup global. Cadastro completo só com vínculo APROVADO.
+    const fullDriverAccess = req.user?.role === 'SUPER_ADMIN' || link.status === 'APROVADO';
+    const driver = sourceDriver ? (fullDriverAccess ? {
       name: sourceDriver.name,
       phone: sourceDriver.phone,
       email: sourceDriver.email,
@@ -1871,7 +2069,7 @@ apiRouter.get('/driver-company-links', (req: AuthenticatedRequest, res: Response
       cnhExpiresAt: sourceDriver.cnhExpiresAt,
       status: sourceDriver.status,
       vehiclesCount: sourceDriver.vehiclesCount
-    } : undefined;
+    } : { ...sanitizeDriverLookupMasked(sourceDriver), vehiclesCount: sourceDriver.vehiclesCount }) : undefined;
     const freight = link.freightId ? db.freights.find(item => item.id === link.freightId) : undefined;
     return { ...link, tenantName: db.tenants.find(item => item.id === link.tenantId)?.name || 'Empresa não identificada', driver, freightCode: freight?.code, originCity: freight?.origin.city, destinationCity: freight?.destination.city };
   });
@@ -3056,6 +3254,41 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
   }
   const targetUser = matchingUsers[0];
 
+  // Interesse público pendente: conta/vínculo só nascem agora, após o OTP.
+  // Se houver OTP de login válido para o mesmo telefone, ele tem prioridade.
+  const pendingInterest = pendingFreightInterests.get(cleanPhone);
+  if (pendingInterest) {
+    const normalOtp = activeOTPs.get(cleanPhone) || (targetUser ? activeOTPs.get(targetUser.id) : undefined);
+    const normalOtpMatches = Boolean(normalOtp && normalOtp.code === submittedCode && Date.now() <= normalOtp.expiresAt);
+    if (!normalOtpMatches) {
+      if (Date.now() > pendingInterest.expiresAt) {
+        pendingFreightInterests.delete(cleanPhone);
+        return res.status(400).json({ error: 'Código de verificação expirou (validade de 5 minutos). Solicite um novo código.' });
+      }
+      const expected = Buffer.from(pendingInterest.code, 'utf8');
+      const provided = Buffer.from(submittedCode, 'utf8');
+      if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+        pendingInterest.failedAttempts += 1;
+        auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, `Código de interesse inválido; tentativa ${pendingInterest.failedAttempts}/5.`);
+        if (pendingInterest.failedAttempts >= 5) {
+          pendingFreightInterests.delete(cleanPhone);
+          return res.status(429).json({ error: 'Muitas tentativas incorretas. Código bloqueado. Solicite um novo código.' });
+        }
+        return res.status(400).json({ error: `Código de verificação inválido. Tentativa ${pendingInterest.failedAttempts}/5.` });
+      }
+      pendingFreightInterests.delete(cleanPhone);
+      const materialized = materializeFreightInterest(pendingInterest, requestIp(req));
+      if ('error' in materialized) return res.status(materialized.status).json({ error: materialized.error });
+      const interestUser = materialized.user;
+      interestUser.lastLoginAt = new Date().toISOString();
+      const issued = issueUserSession(interestUser);
+      db.addAuditLog({ ip: requestIp(req), tenantId: interestUser.tenantId || undefined, userId: interestUser.id, userName: interestUser.name, userRole: interestUser.role, action: 'LOGIN', entity: 'User', entityId: interestUser.id, details: 'Login via OTP após validação do interesse em frete público.' });
+      await db.persistNow();
+      setSessionCookies(res, issued.token, issued.refreshToken);
+      return res.json({ user: sanitizeUser(interestUser), ...(isAtendoMotoristaMobileClient(req) ? { accessToken: issued.token, refreshToken: issued.refreshToken } : {}) });
+    }
+  }
+
   if (!targetUser) {
     auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, 'Tentativa OTP para telefone não cadastrado.');
     return res.status(404).json({ error: 'Usuário não encontrado para este telefone.' });
@@ -3736,8 +3969,13 @@ apiRouter.get('/users', (req: AuthenticatedRequest, res: Response) => {
   if (req.user?.role === 'SUPER_ADMIN') {
     return res.json(db.users.map(sanitizeUser));
   }
-  // Company scoped
-  const tenantUsers = db.users.filter(u => u.tenantId === req.user?.tenantId);
+  // Só administradores da empresa listam usuários, e somente da própria
+  // empresa (tenant não-nulo). Motorista global (tenantId=null) não lista
+  // ninguém — antes casava com todos os tenantId=null, incl. SUPER_ADMIN.
+  if (!req.user || !TENANT_ADMIN_ROLES.includes(req.user.role) || !req.user.tenantId) {
+    return res.status(403).json({ error: 'Somente administradores da empresa podem listar usuários.' });
+  }
+  const tenantUsers = db.users.filter(u => sameTenantId(u.tenantId, req.user!.tenantId));
   res.json(tenantUsers.map(sanitizeUser));
 });
 
@@ -4043,7 +4281,7 @@ apiRouter.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => 
   // Security check: only Super Admin or Admin of same tenant, or user editing their own profile
   const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
   const isSelf = req.user?.id === user.id;
-  const isSameTenantAdmin = Boolean(req.user && TENANT_ADMIN_ROLES.includes(req.user.role) && req.user.tenantId === user.tenantId);
+  const isSameTenantAdmin = Boolean(req.user && TENANT_ADMIN_ROLES.includes(req.user.role) && sameTenantId(req.user.tenantId, user.tenantId));
   const canManageUserFields = Boolean(isSuperAdmin || (isSameTenantAdmin && !isSelf));
 
   if (!isSuperAdmin && !isSelf && !isSameTenantAdmin) {
@@ -4063,6 +4301,24 @@ apiRouter.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => 
   if (normalizedPhone && db.users.some(item => item.id !== user.id && item.phone && normalizePhoneForLookup(item.phone) === normalizePhoneForLookup(normalizedPhone))) return res.status(409).json({ error: 'Este telefone já está associado a outra conta.' });
   if ((role !== undefined || status !== undefined) && !canManageUserFields) return res.status(403).json({ error: 'Somente administradores podem alterar papel ou status.' });
   if (role !== undefined && !canAssignUserRole(req.user, role)) return res.status(403).json({ error: 'Você não pode atribuir este nível de acesso.' });
+  // Hierarquia: quem não é SUPER_ADMIN não altera senha/papel/status de dono
+  // ou de nível >= ao dele, nem promove alguém a nível >= ao dele. Senha de
+  // terceiro só o dono da empresa (EMPRESA_SUPER_ADMIN) ou SUPER_ADMIN.
+  if (!isSelf && !isSuperAdmin) {
+    const actorRank = roleRank(req.user?.role);
+    const targetRank = roleRank(user.role);
+    // Editar qualquer campo (inclusive e-mail/telefone, que são canais de
+    // recuperação/OTP) de dono ou nível >= ao seu é proibido.
+    if (targetRank >= actorRank) {
+      return res.status(403).json({ error: 'Você não pode alterar senha, papel, status ou dados do dono da empresa ou de usuário de nível igual ou superior ao seu.' });
+    }
+    if (role !== undefined && roleRank(role) >= actorRank) {
+      return res.status(403).json({ error: 'Você não pode promover usuário a nível igual ou superior ao seu.' });
+    }
+    if (password !== undefined && String(password).trim() !== '' && req.user?.role !== 'EMPRESA_SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Somente o dono da empresa ou o Super Admin pode redefinir a senha de outro usuário.' });
+    }
+  }
   let nextTenantId: string | null | undefined;
   if (role !== undefined && role !== 'SUPER_ADMIN') {
     nextTenantId = req.user?.role === 'SUPER_ADMIN' ? String(tenantId || user.tenantId || '') : String(user.tenantId || req.user?.tenantId || '');
@@ -4129,8 +4385,11 @@ apiRouter.delete('/users/:id', async (req: AuthenticatedRequest, res: Response) 
   if (!targetUser) return res.status(404).json({ error: 'Usuário não encontrado' });
   if (req.user?.id === targetUser.id) return res.status(400).json({ error: 'Não é possível desativar seu próprio usuário logado' });
   const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
-  const isSameTenantAdmin = (req.user?.role === 'ADMIN' || req.user?.role === 'EMPRESA_SUPER_ADMIN') && req.user?.tenantId === targetUser.tenantId;
+  const isSameTenantAdmin = (req.user?.role === 'ADMIN' || req.user?.role === 'EMPRESA_SUPER_ADMIN') && sameTenantId(req.user?.tenantId, targetUser.tenantId);
   if (!isSuperAdmin && !isSameTenantAdmin) return res.status(403).json({ error: 'Você não tem permissão para desativar este usuário' });
+  if (!isSuperAdmin && roleRank(targetUser.role) >= roleRank(req.user?.role)) {
+    return res.status(403).json({ error: 'Você não pode bloquear o dono da empresa ou usuário de nível igual ou superior ao seu.' });
+  }
   targetUser.status = 'BLOQUEADO';
   targetUser.readOnly = true;
   targetUser.updatedAt = new Date().toISOString();
@@ -4332,27 +4591,27 @@ apiRouter.post('/drivers/register', async (req: AuthenticatedRequest, res: Respo
 });
 
 apiRouter.get('/drivers', (req: AuthenticatedRequest, res: Response) => {
-  if (req.user?.role === 'SUPER_ADMIN') {
-    const tenantId = String(req.query.tenantId || '').trim();
-    const drivers = tenantId
-      ? db.drivers.filter(driver => {
-        const companyLink = db.getDriverCompanyLink(driver.id, tenantId);
-        return companyLink
-          ? companyLink.status === 'APROVADO' || companyLink.status === 'PENDENTE'
-          : driver.tenantId === tenantId || db.hasDriverCompanyAccess(driver.id, tenantId, true);
-      })
-      : db.drivers;
-    return res.json(drivers.map(sanitizeDriver));
-  }
-  // Scoped by independent company link; a driver may belong to many companies.
-  const drivers = db.drivers.filter(driver => {
-    if (!req.user?.tenantId) return false;
-    const companyLink = db.getDriverCompanyLink(driver.id, req.user.tenantId);
+  // Lista da empresa: vínculo APROVADO vê cadastro completo; PENDENTE (ou
+  // outro estado não aprovado) vai mascarado como no lookup global.
+  const serializeForTenant = (driver: Driver, tenantId: string) => driverApprovedForTenant(driver.id, tenantId)
+    ? sanitizeDriver(driver)
+    : { ...sanitizeDriverLookupMasked(driver), tenantId: driver.tenantId, userId: driver.userId, rating: driver.rating, completedTrips: driver.completedTrips, vehiclesCount: driver.vehiclesCount, createdAt: driver.createdAt };
+  const visibleForTenant = (driver: Driver, tenantId: string) => {
+    const companyLink = db.getDriverCompanyLink(driver.id, tenantId);
     return companyLink
       ? companyLink.status === 'APROVADO' || companyLink.status === 'PENDENTE'
-      : driver.tenantId === req.user.tenantId || db.hasDriverCompanyAccess(driver.id, req.user.tenantId, true);
-  });
-  res.json(drivers.map(sanitizeDriver));
+      : driverApprovedForTenant(driver.id, tenantId);
+  };
+  if (req.user?.role === 'SUPER_ADMIN') {
+    const tenantId = String(req.query.tenantId || '').trim();
+    if (!tenantId) return res.json(db.drivers.map(sanitizeDriver));
+    return res.json(db.drivers.filter(driver => visibleForTenant(driver, tenantId)).map(driver => serializeForTenant(driver, tenantId)));
+  }
+  if (!req.user?.tenantId) return res.json([]);
+  const tenantId = req.user.tenantId;
+  // Scoped by independent company link; a driver may belong to many companies.
+  const drivers = db.drivers.filter(driver => visibleForTenant(driver, tenantId));
+  res.json(drivers.map(driver => serializeForTenant(driver, tenantId)));
 });
 
 apiRouter.get('/drivers/lookup', (req: AuthenticatedRequest, res: Response) => {
@@ -4419,7 +4678,7 @@ apiRouter.post('/drivers/:id/company-link', async (req: AuthenticatedRequest, re
 apiRouter.get('/drivers/:id/company-profile', (req: AuthenticatedRequest, res: Response) => {
   if (!req.user?.tenantId && req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Empresa não identificada.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : req.user.tenantId!;
-  if (req.user.role !== 'SUPER_ADMIN' && !db.hasDriverCompanyAccess(req.params.id, tenantId, true)) return res.status(403).json({ error: 'Motorista não possui vínculo com esta empresa.' });
+  if (req.user.role !== 'SUPER_ADMIN' && !driverApprovedForTenant(req.params.id, tenantId)) return res.status(403).json({ error: 'Perfil completo somente com vínculo aprovado com esta empresa.' });
   const profile = db.driverCompanyProfiles.find(item => item.driverId === req.params.id && item.tenantId === tenantId);
   return res.json(profile || { driverId: req.params.id, tenantId, notes: '', files: [] });
 });
@@ -4429,7 +4688,7 @@ apiRouter.put('/drivers/:id/company-profile', async (req: AuthenticatedRequest, 
   const driver = db.drivers.find(item => item.id === req.params.id);
   if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.body?.tenantId || '') : req.user.tenantId!;
-  if (!tenantId || !db.hasDriverCompanyAccess(driver.id, tenantId, true)) return res.status(403).json({ error: 'Motorista não possui vínculo com esta empresa.' });
+  if (!tenantId || (req.user.role !== 'SUPER_ADMIN' && !driverApprovedForTenant(driver.id, tenantId))) return res.status(403).json({ error: 'Perfil completo somente com vínculo aprovado com esta empresa.' });
   let profile = db.driverCompanyProfiles.find(item => item.driverId === driver.id && item.tenantId === tenantId);
   if (!profile) {
     profile = { id: randomUUID(), driverId: driver.id, tenantId, notes: '', files: [], createdAt: new Date().toISOString() };
@@ -4449,7 +4708,7 @@ apiRouter.put('/drivers/:id', async (req: AuthenticatedRequest, res: Response) =
   if (!driver) return res.status(404).json({ error: 'Motorista não encontrado' });
   const isRealAccount = Boolean(req.user && !isTestOrDemoUser(req.user));
   const isSelfDriver = isRealAccount && req.user?.role === 'MOTORISTA' && (driver.userId === req.user.id || driver.id === req.user.driverId);
-  const isCompanyAdmin = isRealAccount && (req.user?.role === 'SUPER_ADMIN' || (Boolean(req.user?.tenantId) && TENANT_ADMIN_ROLES.includes(req.user!.role) && db.hasDriverCompanyAccess(driver.id, req.user!.tenantId!, true)));
+  const isCompanyAdmin = isRealAccount && (req.user?.role === 'SUPER_ADMIN' || (Boolean(req.user?.tenantId) && TENANT_ADMIN_ROLES.includes(req.user!.role) && driverApprovedForTenant(driver.id, req.user!.tenantId!)));
   if (!isSelfDriver && !isCompanyAdmin) return res.status(403).json({ error: 'Apenas o próprio motorista ou um administrador da empresa pode editar este cadastro.' });
 
   const body = req.body || {};
@@ -4494,7 +4753,7 @@ apiRouter.get('/vehicles', (req: AuthenticatedRequest, res: Response) => {
   const tenantId = req.user?.tenantId;
   if (!tenantId && req.user?.role === 'MOTORISTA' && req.user.driverId) return res.json(db.vehicles.filter(vehicle => vehicle.driverId === req.user!.driverId));
   if (!tenantId) return res.json([]);
-  const vehicles = db.vehicles.filter(vehicle => vehicle.tenantId === tenantId || (vehicle.tenantId === null && db.hasDriverCompanyAccess(vehicle.driverId, tenantId, true)));
+  const vehicles = db.vehicles.filter(vehicle => vehicle.tenantId === tenantId || (vehicle.tenantId === null && driverApprovedForTenant(vehicle.driverId, tenantId)));
   res.json(vehicles);
 });
 
@@ -4566,21 +4825,15 @@ apiRouter.get('/freights', (req: AuthenticatedRequest, res: Response) => {
   } else if (req.user?.role === 'MOTORISTA') {
     const driverId = req.user.driverId;
     if (onlyMine === 'true') {
-      list = list.filter(f => f.assignedDriverId === driverId);
+      list = list.filter(f => Boolean(driverId) && f.assignedDriverId === driverId);
     } else {
-      // Driver sees:
-      // 1. All DISPONIVEL or PUBLICADO freights for their tenant (or network)
-      // 2. Freights assigned to them
-      // 3. Freights privately directed to them after company approval
-      list = list.filter(f =>
-        (db.hasDriverCompanyAccess(driverId || '', f.tenantId, false, f.id) && ['DISPONIVEL', 'PUBLICADO'].includes(f.status)) ||
-        f.assignedDriverId === driverId ||
-        (f.targetedDriverId === driverId && ['APROVADO', 'DISPONIVEL', 'PUBLICADO'].includes(f.status))
-      );
+      // Motorista só vê frete DISPONIVEL de empresa com vínculo aprovado
+      // ou frete atribuído a ele (formato redigido na resposta).
+      list = list.filter(f => driverCanViewFreight(driverId, f));
     }
   } else {
-    // Company staff
-    list = list.filter(f => f.tenantId === req.user?.tenantId);
+    // Company staff (tenant nulo nunca casa com frete sem empresa)
+    list = list.filter(f => sameTenantId(f.tenantId, req.user?.tenantId));
   }
 
   // Filters
@@ -4611,7 +4864,7 @@ apiRouter.get('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
   }
 
   // Security check: ensure tenant match
-  if (req.user?.role !== 'SUPER_ADMIN' && (req.user?.role === 'MOTORISTA' ? (!req.user.driverId || !db.hasDriverCompanyAccess(req.user.driverId, freight.tenantId, false, freight.id)) : req.user?.tenantId !== freight.tenantId)) {
+  if (req.user?.role !== 'SUPER_ADMIN' && (req.user?.role === 'MOTORISTA' ? !driverCanViewFreight(req.user.driverId, freight) : !sameTenantId(req.user?.tenantId, freight.tenantId))) {
     return res.status(403).json({ error: 'Acesso não autorizado a este frete' });
   }
 
@@ -4682,7 +4935,7 @@ apiRouter.post('/freights', (req: AuthenticatedRequest, res: Response) => {
   }
 
   if (companyVehicleId && !db.companyVehicles.some(vehicle => vehicle.id === companyVehicleId && vehicle.tenantId === tenantId && vehicle.status === 'ATIVO')) return res.status(400).json({ error: 'Veículo próprio selecionado não pertence à empresa ou está inativo.' });
-  const targetedDriver = targetedDriverId ? db.drivers.find(driver => driver.id === String(targetedDriverId) && driver.status !== 'INATIVO' && (driver.tenantId === tenantId || db.hasDriverCompanyAccess(driver.id, tenantId!, true))) : undefined;
+  const targetedDriver = targetedDriverId ? db.drivers.find(driver => driver.id === String(targetedDriverId) && driver.status !== 'INATIVO' && driverApprovedForTenant(driver.id, tenantId!)) : undefined;
   if (targetedDriverId && !targetedDriver) return res.status(400).json({ error: 'Motorista direcionado não está aprovado para esta empresa ou está inativo.' });
   const targetedVehicle = targetedVehicleId ? db.vehicles.find(vehicle => vehicle.id === String(targetedVehicleId) && vehicle.driverId === targetedDriver?.id && vehicle.status !== 'INATIVO') : undefined;
   if (targetedVehicleId && !targetedVehicle) return res.status(400).json({ error: 'Veículo direcionado não pertence ao motorista selecionado ou está inativo.' });
@@ -4831,7 +5084,7 @@ apiRouter.put('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
   const nextCompanyVehicleId = body.companyVehicleId !== undefined ? (body.companyVehicleId ? String(body.companyVehicleId) : undefined) : freight.companyVehicleId;
   if (nextCompanyVehicleId && !db.companyVehicles.some(vehicle => vehicle.id === nextCompanyVehicleId && vehicle.tenantId === freight.tenantId && vehicle.status === 'ATIVO')) return res.status(400).json({ error: 'Veículo próprio selecionado não pertence à empresa ou está inativo.' });
   const nextTargetedDriverId = body.targetedDriverId !== undefined ? (body.targetedDriverId ? String(body.targetedDriverId) : undefined) : freight.targetedDriverId;
-  const nextTargetedDriver = nextTargetedDriverId ? db.drivers.find(driver => driver.id === nextTargetedDriverId && driver.status !== 'INATIVO' && (driver.tenantId === freight.tenantId || db.hasDriverCompanyAccess(driver.id, freight.tenantId, true))) : undefined;
+  const nextTargetedDriver = nextTargetedDriverId ? db.drivers.find(driver => driver.id === nextTargetedDriverId && driver.status !== 'INATIVO' && driverApprovedForTenant(driver.id, freight.tenantId)) : undefined;
   if (nextTargetedDriverId && !nextTargetedDriver) return res.status(400).json({ error: 'Motorista direcionado não está aprovado para esta empresa ou está inativo.' });
   const nextTargetedVehicleId = body.targetedVehicleId !== undefined ? (body.targetedVehicleId ? String(body.targetedVehicleId) : undefined) : freight.targetedVehicleId;
   const nextTargetedVehicle = nextTargetedVehicleId ? db.vehicles.find(vehicle => vehicle.id === nextTargetedVehicleId && vehicle.driverId === nextTargetedDriver?.id && vehicle.status !== 'INATIVO') : undefined;
@@ -5047,7 +5300,7 @@ apiRouter.post('/freights/:id/accept', async (req: AuthenticatedRequest, res: Re
 
   res.json({
     message: 'Frete aceito com sucesso.',
-    freight: result.freight
+    freight: redactDriverFreightPayment(result.freight, driver.id)
   });
 });
 
@@ -5065,7 +5318,7 @@ apiRouter.post('/freights/:id/assign-driver', async (req: AuthenticatedRequest, 
   const driverId = String(req.body?.driverId || '').trim();
   const driver = db.drivers.find(item => item.id === driverId);
   if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
-  if (driver.tenantId !== freight.tenantId && !db.hasDriverCompanyAccess(driver.id, freight.tenantId, true)) return res.status(403).json({ error: 'O motorista não está aprovado para esta empresa.' });
+  if (!driverApprovedForTenant(driver.id, freight.tenantId, freight.id)) return res.status(403).json({ error: 'O motorista não está aprovado para esta empresa.' });
   if (driver.status === 'INATIVO') return res.status(409).json({ error: 'Motorista inativo não pode ser vinculado ao frete.' });
 
   const result = await db.withLock(`freight-accept-${freight.id}`, async () => {
@@ -5133,7 +5386,7 @@ apiRouter.post('/freights/:id/location', async (req: AuthenticatedRequest, res: 
     const message = `event: tracking\ndata: ${JSON.stringify(publicTrackingPayload(freight))}\n\n`;
     trackingSubscribers.get(freight.publicTrackingToken)?.forEach(listener => { try { listener.write(message); } catch { trackingSubscribers.get(freight.publicTrackingToken!)?.delete(listener); } });
   }
-  return res.json(freight);
+  return res.json(req.user?.role === 'MOTORISTA' ? redactDriverFreightPayment(freight, req.user.driverId) : freight);
 });
 
 apiRouter.post('/freights/:id/status', (req: AuthenticatedRequest, res: Response) => {
@@ -5189,6 +5442,9 @@ apiRouter.post('/freights/:id/status', (req: AuthenticatedRequest, res: Response
   if (newStatus === 'EM_TRANSITO') freight.inTransitAt = now;
   if (newStatus === 'ENTREGUE') freight.deliveredAt = now;
   if (newStatus === 'FINALIZADO') freight.completedAt = now;
+  if (['ENTREGUE', 'FINALIZADO'].includes(newStatus) && !freight.publicTrackingExpiresAt) {
+    freight.publicTrackingExpiresAt = new Date(Date.parse(freight.deliveredAt || now) + PUBLIC_TRACKING_EXPIRY_AFTER_DELIVERY_MS).toISOString();
+  }
   if (newStatus === 'CANCELADO') {
     freight.cancelledAt = now;
     freight.cancelReason = notes || 'Cancelado pelo operador';
@@ -5243,7 +5499,7 @@ apiRouter.post('/freights/:id/status', (req: AuthenticatedRequest, res: Response
     details: `Transição de ${currentStatus} para ${newStatus}${location ? ` (Local: ${location})` : ''}`
   });
 
-  res.json(freight);
+  res.json(req.user.role === 'MOTORISTA' ? redactDriverFreightPayment(freight, req.user.driverId) : freight);
 });
 
 /* =========================================================================
@@ -5375,7 +5631,7 @@ apiRouter.get('/forms', (req: AuthenticatedRequest, res: Response) => {
   let forms = db.forms;
 
   if (req.user?.role !== 'SUPER_ADMIN') {
-    forms = forms.filter(f => f.tenantId === req.user?.tenantId);
+    forms = forms.filter(f => sameTenantId(f.tenantId, req.user?.tenantId));
   }
 
   if (triggerEvent) {
@@ -5886,6 +6142,33 @@ async function sendToWhatsAppGateway(config: WhatsAppConfig, payload: {
 }
 
 // WhatsApp integration authorization and tenant resolution
+// Status/QR/pareamento: admin de empresa só acessa o canal PRÓPRIO da empresa.
+// Sem config dedicada não há fallback para o canal global da plataforma —
+// canal global é só do SUPER_ADMIN (escopo global).
+function dedicatedWhatsAppConfig(tenantId?: string): WhatsAppConfig | undefined {
+  if (!tenantId) return undefined;
+  const config = db.whatsappConfigs.get(tenantId);
+  return config?.baseUrl && config?.token ? config : undefined;
+}
+
+// Teto diário de disparos manuais por empresa no /integrations/whatsapp/notify.
+const WHATSAPP_NOTIFY_DAILY_LIMIT_PER_TENANT = 200;
+const whatsappNotifyDailyCounts = new Map<string, { day: string; count: number }>();
+function consumeWhatsAppNotifyQuota(tenantKey: string): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  const current = whatsappNotifyDailyCounts.get(tenantKey);
+  if (!current || current.day !== day) {
+    whatsappNotifyDailyCounts.set(tenantKey, { day, count: 1 });
+    if (whatsappNotifyDailyCounts.size > 10000) {
+      for (const [key, value] of whatsappNotifyDailyCounts) if (value.day !== day) whatsappNotifyDailyCounts.delete(key);
+    }
+    return true;
+  }
+  if (current.count >= WHATSAPP_NOTIFY_DAILY_LIMIT_PER_TENANT) return false;
+  current.count += 1;
+  return true;
+}
+
 function getOperationalWhatsAppTenantId(req: AuthenticatedRequest, rawTenantId?: unknown): string | undefined | null {
   const requestedTenantId = normalizeWhatsAppTenantId(rawTenantId);
   if (req.user?.role === 'SUPER_ADMIN') return requestedTenantId;
@@ -5894,7 +6177,8 @@ function getOperationalWhatsAppTenantId(req: AuthenticatedRequest, rawTenantId?:
 }
 
 function updateWhatsAppConnectionState(tenantId: string | undefined, patch: Partial<WhatsAppConfig>): WhatsAppConfig {
-  const current = tenantId ? (db.whatsappConfigs.get(tenantId) || db.globalWhatsAppConfig) : db.globalWhatsAppConfig;
+  const blankTenantConfig: WhatsAppConfig = { baseUrl: '', token: '', provider: 'WHAZING', defaultChannelNumber: '', isActive: false, connectionStatus: 'UNKNOWN', autoNotifyChecklist: false, autoNotifyFreightStatus: false };
+  const current = tenantId ? (db.whatsappConfigs.get(tenantId) || blankTenantConfig) : db.globalWhatsAppConfig;
   const updated = { ...current, ...patch, provider: 'WHAZING' as const };
   if (tenantId) db.whatsappConfigs.set(tenantId, updated);
   else db.globalWhatsAppConfig = updated;
@@ -6028,9 +6312,9 @@ async function handleWhatsAppStatus(req: AuthenticatedRequest, res: Response, ra
   if (!scope) {
     return res.status(403).json({ error: 'Você não tem permissão para consultar o status WhatsApp desta empresa.' });
   }
-  const config = scope.isGlobal ? db.globalWhatsAppConfig : resolveWhatsAppConfig(scope.tenantId);
+  const config = scope.isGlobal ? db.globalWhatsAppConfig : dedicatedWhatsAppConfig(scope.tenantId);
   if (!config) {
-    return res.json({ success: false, status: 'UNKNOWN', message: 'Esta empresa ainda não possui uma configuração Atendo CRM própria.', config: safeWhatsAppConfig({ ...db.globalWhatsAppConfig, token: '', baseUrl: '' }, scope) });
+    return res.json({ success: false, status: 'UNKNOWN', message: 'Esta empresa ainda não possui uma configuração Atendo CRM própria.', config: safeWhatsAppConfig({ baseUrl: '', token: '', provider: 'WHAZING', isActive: false, autoNotifyChecklist: false, autoNotifyFreightStatus: false }, scope) });
   }
   if (!config.baseUrl || !config.token) {
     const updated = updateWhatsAppConnectionState(scope.tenantId, {
@@ -6099,7 +6383,7 @@ apiRouter.post('/integrations/whatsapp/qr', async (req: AuthenticatedRequest, re
   if (!scope) {
     return res.status(403).json({ error: 'Você não tem permissão para conectar o WhatsApp desta empresa.' });
   }
-  const config = scope.isGlobal ? db.globalWhatsAppConfig : resolveWhatsAppConfig(scope.tenantId);
+  const config = scope.isGlobal ? db.globalWhatsAppConfig : dedicatedWhatsAppConfig(scope.tenantId);
   if (!config) {
     return res.status(400).json({ error: 'Configure uma URL e um token próprios do Atendo CRM para esta empresa antes de solicitar o QR Code.' });
   }
@@ -6227,6 +6511,9 @@ apiRouter.post('/integrations/whatsapp/notify', async (req: AuthenticatedRequest
   if (!phone || !message) {
     return res.status(400).json({ error: 'Número de telefone e mensagem são obrigatórios para envio.' });
   }
+  if (!consumeWhatsAppNotifyQuota(tenantId || 'global')) {
+    return res.status(429).json({ error: `Limite diário de ${WHATSAPP_NOTIFY_DAILY_LIMIT_PER_TENANT} mensagens por empresa atingido. Tente novamente amanhã.` });
+  }
 
   const cleanPhone = formatPhoneForWhatsApp(phone);
   const result = await sendToWhatsAppGateway(config, {
@@ -6265,7 +6552,7 @@ apiRouter.get('/forms/responses', (req: AuthenticatedRequest, res: Response) => 
   let responses = db.formResponses;
 
   if (req.user?.role !== 'SUPER_ADMIN') {
-    responses = responses.filter(r => r.tenantId === req.user?.tenantId);
+    responses = responses.filter(r => sameTenantId(r.tenantId, req.user?.tenantId));
   }
   if (req.user?.role === 'MOTORISTA') {
     responses = responses.filter(r => r.filledByUserId === req.user?.id || r.driverId === req.user?.driverId);
@@ -6415,7 +6702,8 @@ apiRouter.get('/audit-logs', (req: AuthenticatedRequest, res: Response) => {
   if (req.user?.role === 'SUPER_ADMIN') {
     return res.json(db.auditLogs);
   }
-  const logs = db.auditLogs.filter(l => l.tenantId === req.user?.tenantId);
+  if (!req.user.tenantId) return res.status(403).json({ error: 'Empresa não identificada.' });
+  const logs = db.auditLogs.filter(l => sameTenantId(l.tenantId, req.user!.tenantId));
   res.json(logs);
 });
 
@@ -6445,10 +6733,10 @@ apiRouter.get('/stats', (req: AuthenticatedRequest, res: Response) => {
   let users = db.users;
 
   if (req.user?.role !== 'SUPER_ADMIN') {
-    freights = freights.filter(f => f.tenantId === req.user?.tenantId);
-    drivers = drivers.filter(d => d.tenantId === req.user?.tenantId || (req.user?.tenantId ? db.hasDriverCompanyAccess(d.id, req.user.tenantId, true) : false));
-    vehicles = vehicles.filter(v => v.tenantId === req.user?.tenantId);
-    users = users.filter(u => u.tenantId === req.user?.tenantId);
+    freights = freights.filter(f => sameTenantId(f.tenantId, req.user?.tenantId));
+    drivers = req.user?.tenantId ? drivers.filter(d => driverApprovedForTenant(d.id, req.user!.tenantId!)) : [];
+    vehicles = vehicles.filter(v => sameTenantId(v.tenantId, req.user?.tenantId));
+    users = users.filter(u => sameTenantId(u.tenantId, req.user?.tenantId));
   }
 
   const availableFreights = freights.filter(f => ['PUBLICADO', 'DISPONIVEL'].includes(f.status)).length;
@@ -6473,7 +6761,7 @@ apiRouter.get('/stats', (req: AuthenticatedRequest, res: Response) => {
     totalVehicles: vehicles.length,
     totalUsers: users.length,
     recentFreights: freights.slice(0, 5),
-    recentActivities: db.auditLogs.filter(l => req.user?.role === 'SUPER_ADMIN' || l.tenantId === req.user?.tenantId).slice(0, 8)
+    recentActivities: db.auditLogs.filter(l => req.user?.role === 'SUPER_ADMIN' || sameTenantId(l.tenantId, req.user?.tenantId)).slice(0, 8)
   });
 });
 
@@ -6515,8 +6803,8 @@ apiRouter.delete('/drivers/:id', async (req: AuthenticatedRequest, res: Response
   if (!req.user || !['SUPER_ADMIN', 'EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(req.user.role) || isTestOrDemoUser(req.user)) return res.status(403).json({ error: 'Somente administradores reais podem desativar motoristas.' });
   const driver = db.drivers.find(d => d.id === req.params.id);
   if (!driver) return res.status(404).json({ error: 'Motorista não encontrado' });
-  if (req.user?.role !== 'SUPER_ADMIN' && (!req.user?.tenantId || !db.hasDriverCompanyAccess(driver.id, req.user.tenantId, true))) {
-    return res.status(403).json({ error: 'Acesso não autorizado. Este motorista não possui vínculo com a empresa.' });
+  if (req.user?.role !== 'SUPER_ADMIN' && (!req.user?.tenantId || !driverApprovedForTenant(driver.id, req.user.tenantId))) {
+    return res.status(403).json({ error: 'Acesso não autorizado. Somente vínculo aprovado permite desativar o motorista.' });
   }
   const now = new Date().toISOString();
   driver.status = 'INATIVO';
@@ -6566,7 +6854,7 @@ apiRouter.delete('/vehicles/:id', async (req: AuthenticatedRequest, res: Respons
   const vehicle = db.vehicles.find(v => v.id === req.params.id);
   if (!vehicle) return res.status(404).json({ error: 'Veículo não encontrado' });
   const isOwnDriverVehicle = req.user?.role === 'MOTORISTA' && req.user.driverId === vehicle.driverId;
-  const isCompanyAdmin = canManageTenantDirectory(req.user) && (req.user?.role === 'SUPER_ADMIN' || vehicle.tenantId === req.user?.tenantId);
+  const isCompanyAdmin = canManageTenantDirectory(req.user) && (req.user?.role === 'SUPER_ADMIN' || sameTenantId(vehicle.tenantId, req.user?.tenantId));
   if (!isCompanyAdmin && !isOwnDriverVehicle) {
     return res.status(403).json({ error: 'Acesso não autorizado. Veículos de parceiros só podem ser desativados pelo próprio motorista ou pelo Super Admin.' });
   }
@@ -7445,7 +7733,7 @@ apiRouter.get('/expenses', (req: AuthenticatedRequest, res: Response) => {
 
   if (req.user?.role === 'MOTORISTA') {
     // Drivers only see their own reports
-    list = list.filter(e => e.driverId === req.user?.id || e.driverId === req.user?.driverId || (req.user?.name && e.driverName === req.user.name));
+    list = list.filter(e => Boolean(e.driverId) && (e.driverId === req.user?.id || e.driverId === req.user?.driverId));
   } else if (req.user?.role !== 'SUPER_ADMIN') {
     // Tenant users see their company's reports
     list = list.filter(e => Boolean(e.tenantId) && e.tenantId === req.user?.tenantId);
@@ -7475,7 +7763,7 @@ apiRouter.get('/expenses/:id', (req: AuthenticatedRequest, res: Response) => {
 
   if (req.user?.role !== 'SUPER_ADMIN') {
     if (req.user?.role === 'MOTORISTA') {
-      const isOwner = report.driverId === req.user?.id || report.driverId === req.user?.driverId || report.driverName === req.user?.name;
+      const isOwner = Boolean(report.driverId) && (report.driverId === req.user?.id || report.driverId === req.user?.driverId);
       if (!isOwner) {
         return res.status(403).json({ error: 'Acesso não autorizado a este relatório' });
       }
@@ -7537,8 +7825,8 @@ apiRouter.post('/expenses', async (req: AuthenticatedRequest, res: Response) => 
   const driverIsAuthorized = !driver
     ? req.user.role !== 'MOTORISTA'
     : (req.user.role === 'SUPER_ADMIN' ||
-      (req.user.role === 'MOTORISTA' && (driver.userId === req.user.id || driver.id === req.user.driverId) && db.hasDriverCompanyAccess(driver.id, assignedTenantId, true)) ||
-      (req.user.role !== 'MOTORISTA' && db.hasDriverCompanyAccess(driver.id, assignedTenantId, true)));
+      (req.user.role === 'MOTORISTA' && (driver.userId === req.user.id || driver.id === req.user.driverId) && driverApprovedForTenant(driver.id, assignedTenantId, freight?.id)) ||
+      (req.user.role !== 'MOTORISTA' && driverApprovedForTenant(driver.id, assignedTenantId, freight?.id)));
   if (!driverIsAuthorized) return res.status(403).json({ error: 'Motorista não autorizado para esta prestação de contas.' });
 
   const items = normalizeExpenseItems(data.items);
@@ -7637,7 +7925,7 @@ apiRouter.put('/expenses/:id', async (req: AuthenticatedRequest, res: Response) 
   // Tenant isolation & authorization check
   const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
   const isCompanyStaff = (req.user?.role === 'ADMIN' || req.user?.role === 'EMPRESA_SUPER_ADMIN' || req.user?.role === 'SUPERVISOR') && Boolean(existing.tenantId && existing.tenantId === req.user?.tenantId);
-  const isDriverOwner = req.user?.role === 'MOTORISTA' && (existing.driverId === req.user?.id || existing.driverId === req.user?.driverId || existing.driverName === req.user?.name);
+  const isDriverOwner = req.user?.role === 'MOTORISTA' && Boolean(existing.driverId) && (existing.driverId === req.user?.id || existing.driverId === req.user?.driverId);
 
   if (!isSuperAdmin && !isCompanyStaff && !isDriverOwner) {
     return res.status(403).json({ error: 'Você não tem permissão para editar este relatório' });
@@ -7655,7 +7943,7 @@ apiRouter.put('/expenses/:id', async (req: AuthenticatedRequest, res: Response) 
   const requestedDriverIdForUpdate = updates.driverId === undefined ? existing.driverId : String(updates.driverId || '').trim();
   const updatedDriver = requestedDriverIdForUpdate ? db.drivers.find(item => item.id === requestedDriverIdForUpdate || item.userId === requestedDriverIdForUpdate) : undefined;
   if (requestedDriverIdForUpdate && !updatedDriver) return res.status(400).json({ error: 'Motorista informado não encontrado.' });
-  if (updatedDriver && !isSuperAdmin && !db.hasDriverCompanyAccess(updatedDriver.id, requestedTenantIdForUpdate, true)) return res.status(403).json({ error: 'Motorista não autorizado para esta empresa.' });
+  if (updatedDriver && !isSuperAdmin && !driverApprovedForTenant(updatedDriver.id, requestedTenantIdForUpdate, requestedFreightId || undefined)) return res.status(403).json({ error: 'Motorista não autorizado para esta empresa.' });
   // Drivers cannot approve their own expenses or modify reviewer fields.
   if (req.user?.role === 'MOTORISTA' && (existing.status === 'APROVADO' || existing.status === 'QUITADO')) return res.status(403).json({ error: 'Este relatório já foi aprovado/quitado e não pode mais ser alterado pelo motorista.' });
 
@@ -7758,7 +8046,7 @@ apiRouter.delete('/expenses/:id', async (req: AuthenticatedRequest, res: Respons
   // Authorization check
   const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
   const isCompanyAdmin = (req.user?.role === 'ADMIN' || req.user?.role === 'EMPRESA_SUPER_ADMIN') && Boolean(report.tenantId && report.tenantId === req.user?.tenantId);
-  const isDriverOwner = req.user?.role === 'MOTORISTA' && (report.driverId === req.user?.id || report.driverId === req.user?.driverId) && (report.status === 'RASCUNHO' || report.status === 'ENVIADO');
+  const isDriverOwner = req.user?.role === 'MOTORISTA' && Boolean(report.driverId) && (report.driverId === req.user?.id || report.driverId === req.user?.driverId) && (report.status === 'RASCUNHO' || report.status === 'ENVIADO');
 
   if (!isSuperAdmin && !isCompanyAdmin && !isDriverOwner) {
     return res.status(403).json({ error: 'Você não tem permissão para excluir este relatório' });
@@ -7866,11 +8154,11 @@ import { calculateBudget, normalizeExpense } from './budgetService';
 
 const budgetActor = (req: AuthenticatedRequest) => req.user && (req.user.role === 'SUPER_ADMIN' || ['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) ? req.user : null;
 const budgetTenantId = (req: AuthenticatedRequest) => req.user?.role === 'SUPER_ADMIN' ? String(req.body?.tenantId || req.query?.tenantId || '') : String(req.user?.tenantId || '');
-const budgetForRequest = (req: AuthenticatedRequest, id: string) => db.budgets.find(item => item.id === id && (req.user?.role === 'SUPER_ADMIN' || item.tenantId === req.user?.tenantId));
+const budgetForRequest = (req: AuthenticatedRequest, id: string) => db.budgets.find(item => item.id === id && (req.user?.role === 'SUPER_ADMIN' || sameTenantId(item.tenantId, req.user?.tenantId)));
 const validBudgetTransition: Record<string, string[]> = { RASCUNHO: ['EM_ANALISE', 'CANCELADO'], EM_ANALISE: ['APROVADO', 'REPROVADO', 'CANCELADO'], APROVADO: ['CONVERTIDO', 'CANCELADO'], REPROVADO: ['EM_ANALISE', 'CANCELADO'], CANCELADO: [], CONVERTIDO: [] };
 
 const clientTenantId = (req: AuthenticatedRequest) => req.user?.role === 'SUPER_ADMIN' ? String(req.body?.tenantId || req.query?.tenantId || '') : String(req.user?.tenantId || '');
-const clientForRequest = (req: AuthenticatedRequest, id: string) => db.clients.find(client => client.id === id && (req.user?.role === 'SUPER_ADMIN' || client.tenantId === req.user?.tenantId));
+const clientForRequest = (req: AuthenticatedRequest, id: string) => db.clients.find(client => client.id === id && (req.user?.role === 'SUPER_ADMIN' || sameTenantId(client.tenantId, req.user?.tenantId)));
 const clientCnpj = (value: unknown) => normalizePublicIdentity(value).slice(0, 14);
 const clientLookupCache = new Map<string, { expiresAt: number; data: any }>();
 const clientLookupRate = new Map<string, number[]>();
@@ -7935,7 +8223,7 @@ apiRouter.get('/clients/cnpj/:cnpj/lookup', async (req: AuthenticatedRequest, re
     return res.status(502).json({ error: 'Serviço de consulta cadastral indisponível no momento.' });
   }
 });
-apiRouter.get('/clients', (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user?.tenantId || ''); const search = String(req.query.search || '').trim().toLowerCase(); return res.json(db.clients.filter(client => (!tenantId || client.tenantId === tenantId) && client.status !== 'ARQUIVADO' && (!search || [client.cnpj, client.legalName, client.tradeName, client.email].some(value => String(value || '').toLowerCase().includes(search))))); });
+apiRouter.get('/clients', (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user?.tenantId || ''); const search = String(req.query.search || '').trim().toLowerCase(); return res.json(db.clients.filter(client => ((req.user?.role === 'SUPER_ADMIN' && !tenantId) || (Boolean(tenantId) && client.tenantId === tenantId)) && client.status !== 'ARQUIVADO' && (!search || [client.cnpj, client.legalName, client.tradeName, client.email].some(value => String(value || '').toLowerCase().includes(search))))); });
 apiRouter.post('/clients', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const tenantId = clientTenantId(req); const cnpj = clientCnpj(req.body?.cnpj); if (!tenantId || !db.tenants.some(tenant => tenant.id === tenantId)) return res.status(400).json({ error: 'Empresa inválida.' }); if (!isValidCnpj(cnpj) || !String(req.body?.legalName || req.body?.razaoSocial || '').trim()) return res.status(400).json({ error: 'CNPJ e razão social são obrigatórios.' }); if (db.clients.some(client => client.tenantId === tenantId && client.cnpj === cnpj && client.status !== 'ARQUIVADO')) return res.status(409).json({ error: 'Este CNPJ já está cadastrado.' }); const client = clientPayload(req.body, tenantId); db.clients.unshift(client); await db.persistNow(); return res.status(201).json(client); });
 apiRouter.put('/clients/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const client = clientForRequest(req, req.params.id); if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' }); const next = clientPayload(req.body, client.tenantId, client); if ((next.cnpj !== client.cnpj && !isValidCnpj(next.cnpj)) || next.cnpj.length !== 14 || !next.legalName) return res.status(400).json({ error: 'CNPJ válido e razão social são obrigatórios.' }); Object.assign(client, next); await db.persistNow(); return res.json(client); });
 apiRouter.delete('/clients/:id', async (req: AuthenticatedRequest, res: Response) => { if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' }); const client = clientForRequest(req, req.params.id); if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' }); client.status = 'ARQUIVADO'; client.updatedAt = new Date().toISOString(); await db.persistNow(); return res.json(client); });
@@ -7943,7 +8231,7 @@ apiRouter.delete('/clients/:id', async (req: AuthenticatedRequest, res: Response
 apiRouter.get('/budget-forms', (req: AuthenticatedRequest, res: Response) => {
   if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' });
   const tenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user?.tenantId || '');
-  return res.json(db.tenantBudgetForms.filter(form => !tenantId || form.tenantId === tenantId));
+  return res.json(db.tenantBudgetForms.filter(form => (req.user?.role === 'SUPER_ADMIN' && !tenantId) || (Boolean(tenantId) && form.tenantId === tenantId)));
 });
 apiRouter.put('/budget-forms/:kind', async (req: AuthenticatedRequest, res: Response) => {
   if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão.' });
@@ -7959,7 +8247,7 @@ apiRouter.put('/budget-forms/:kind', async (req: AuthenticatedRequest, res: Resp
 apiRouter.get('/budgets', (req: AuthenticatedRequest, res: Response) => {
   if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão para orçamentos.' });
   const tenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : req.user?.tenantId;
-  res.json(db.budgets.filter(item => !tenantId || item.tenantId === tenantId));
+  res.json(db.budgets.filter(item => (req.user?.role === 'SUPER_ADMIN' && !tenantId) || (Boolean(tenantId) && item.tenantId === tenantId)));
 });
 apiRouter.post('/budgets/calculate', (req: AuthenticatedRequest, res: Response) => {
   if (!budgetActor(req)) return res.status(403).json({ error: 'Sem permissão para calcular orçamento.' });

@@ -30,8 +30,7 @@ export const FreightInterestModal: React.FC<FreightInterestModalProps> = ({ frei
     event.preventDefault();
     try {
       setLoading(true); setError(null);
-      const response = await api.startFreightInterest({ freightId: freight.id, name, phone, termsAccepted, privacyAccepted });
-      setUserId(response.userId);
+      await api.startFreightInterest({ freightId: freight.id, name, phone, termsAccepted, privacyAccepted });
       setStep('otp');
     } catch (err: any) { setError(err.message || 'Não foi possível iniciar o cadastro.'); } finally { setLoading(false); }
   };

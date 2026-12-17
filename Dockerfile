@@ -14,7 +14,7 @@ RUN npm ci --include=dev
 # Copia código fonte
 COPY . .
 
-# Executa compilação (Gera os arquivos estáticos na /dist e compila o server.ts com esbuild)
+# Executa compilação (estáticos em /dist; servidor em /dist-server, fora da pasta pública, sem sourcemap)
 RUN npm run build
 
 # --- Estágio 2: Execução ---
@@ -29,8 +29,10 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-# Copia os arquivos compilados do estágio de build
+# Copia os arquivos compilados do estágio de build.
+# dist/ é a pasta pública (static); o bundle do servidor fica fora dela.
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-server ./dist-server
 # Runtime migration assets required by SqlAdapter.
 COPY --from=builder /app/server/db ./server/db
 
