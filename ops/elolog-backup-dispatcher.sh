@@ -13,7 +13,10 @@ request="$(find "$REQUEST_DIR" -maxdepth 1 -type f -name 'manual-*.request' -pri
 [[ -n "$request" ]] || exit 0
 
 # O conteúdo do arquivo não é interpretado: sua existência é o único gatilho.
-if "$BACKUP_COMMAND"; then
+# O status é capturado na hora: depois de um if/fi, $? já não é o do comando.
+status=0
+"$BACKUP_COMMAND" || status=$?
+if [[ "$status" == "0" ]]; then
   rm -f -- "$request"
   exit 0
 fi
@@ -21,7 +24,6 @@ fi
 # Código 75 indica que o backup diário/manual já está em execução. Mantém o
 # pedido para a próxima varredura do cron. Outros erros consomem o pedido;
 # o status detalhado fica no status.json e no log protegido.
-status=$?
 if [[ "$status" == "75" ]]; then
   exit 0
 fi

@@ -18,3 +18,5 @@ node_modules
 *.apk
 dist/
 tsconfig.tsbuildinfo
+# Artefatos de release na raiz
+/*.zip

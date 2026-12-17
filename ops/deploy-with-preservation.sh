@@ -22,7 +22,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="/root/elolog-deploy-${STAMP}"
 mkdir -p "$BACKUP"
 docker exec "$PGCID" sh -lc 'pg_dump -U elolog_user -d elolog --no-owner --no-privileges' > "$BACKUP/postgres-before.sql"
-tar --exclude=node_modules --exclude=dist --exclude=.git -czf "$BACKUP/source-before.tgz" .
+tar --exclude=node_modules --exclude=dist --exclude=.git --exclude='./.env' --exclude='./.env.*' --exclude='*/.env' --exclude='*/.env.*' -czf "$BACKUP/source-before.tgz" .
 cat ops/preservation-manifest.sql | docker exec -i "$PGCID" psql -U elolog_user -d elolog > "$BACKUP/before-manifest.txt"
 printf 'IMAGE_BEFORE=' > "$BACKUP/deploy-meta.txt"
 docker service inspect elolog_app --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' >> "$BACKUP/deploy-meta.txt"

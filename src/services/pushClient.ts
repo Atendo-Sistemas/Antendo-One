@@ -1,4 +1,7 @@
-import { getAuthToken } from './api';
+import { getCsrfToken } from './api';
+
+// A sessão é cookie HttpOnly + CSRF (mesmo padrão de src/services/api.ts);
+// não há JWT acessível ao JavaScript para enviar como token.
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -20,9 +23,6 @@ export async function registerPushNotifications(): Promise<{ success: boolean; m
     return { success: false, message: 'Web Push não é suportado por este navegador.' };
   }
 
-  const authToken = getAuthToken();
-  if (!authToken) return { success: false, message: 'É necessário estar autenticado para ativar notificações.' };
-
   try {
     const registration = await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
@@ -32,7 +32,7 @@ export async function registerPushNotifications(): Promise<{ success: boolean; m
       return { success: false, message: 'Permissão de notificação negada pelo usuário.' };
     }
 
-    const res = await fetch('/api/push/vapid-key');
+    const res = await fetch('/api/push/vapid-key', { credentials: 'include' });
     const data = await res.json();
     if (!data.publicKey) {
       throw new Error('Chave VAPID não encontrada');
@@ -46,9 +46,10 @@ export async function registerPushNotifications(): Promise<{ success: boolean; m
 
     const subRes = await fetch('/api/push/subscribe', {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
+        'X-CSRF-Token': getCsrfToken()
       },
       body: JSON.stringify(subscription)
     });
@@ -66,13 +67,13 @@ export async function registerPushNotifications(): Promise<{ success: boolean; m
 }
 
 export async function testPushNotification(): Promise<{ success: boolean; message: string }> {
-  const authToken = getAuthToken();
-  if (!authToken) return { success: false, message: 'É necessário estar autenticado para testar notificações.' };
   try {
     const res = await fetch('/api/push/test', {
       method: 'POST',
+      credentials: 'include',
       headers: {
-        'Authorization': `Bearer ${authToken}`
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': getCsrfToken()
       }
     });
     const data = await res.json();
@@ -84,16 +85,16 @@ export async function testPushNotification(): Promise<{ success: boolean; messag
 }
 
 export async function unregisterPushNotifications(): Promise<void> {
-  const authToken = getAuthToken();
-  if (!authToken || !('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) return;
   const registration = await navigator.serviceWorker.getRegistration('/');
   const subscription = await registration?.pushManager.getSubscription();
   if (!subscription) return;
   await fetch('/api/push/subscribe', {
     method: 'DELETE',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${authToken}`
+      'X-CSRF-Token': getCsrfToken()
     },
     body: JSON.stringify({ endpoint: subscription.endpoint })
   });

@@ -61,7 +61,7 @@ assert.ok(dispatchKeys.includes('MOTORISTA_CADASTRADO'), 'O evento de motorista 
 assert.ok(dispatchKeys.every(key => defaultKeys.includes(key)), 'Todo evento disparado deve possuir template no catálogo.');
 const asaasWebhook = section(api, '// Asaas webhook:', '// Public SEO/content endpoints.');
 assert.match(asaasWebhook, /req\.header\('asaas-access-token'\)/, 'Webhook Asaas deve validar o cabeçalho oficial.');
-assert.match(asaasWebhook, /receivedToken !== configuredToken/, 'Webhook Asaas deve rejeitar token inválido.');
+assert.match(asaasWebhook, /timingSafeEqual\(configuredTokenBuffer, receivedTokenBuffer\)/, 'Webhook Asaas deve rejeitar token inválido em tempo constante.');
 assert.match(asaasWebhook, /webhookEventIds\?\.includes\(eventId\)/, 'Webhook Asaas deve ser idempotente por evento.');
 assert.match(asaasWebhook, /event === 'PAYMENT_RECEIVED'/, 'Pagamento recebido deve ser a autoridade para ativar a assinatura.');
 assert.match(asaasWebhook, /event === 'PAYMENT_OVERDUE'/, 'Pagamento vencido deve marcar inadimplência sem bloqueio automático.');
@@ -117,7 +117,8 @@ assert.match(api, /user\.accountType === 'REAL' && user\.readOnly !== true/, 'Ba
 assert.match(version, /APP_VERSION = 'v\d+\.\d+\.\d+(?:\.\d+)?'/, 'Correção deve ter versão visível incrementada.');
 
 assert.ok(!pushClient.includes('portal_user_id') && !pushClient.includes('user-admin-1'), 'Web Push não pode usar identificador fake como Bearer token.');
-assert.match(pushClient, /getAuthToken\(\)/, 'Web Push deve exigir o JWT real da sessão.');
+assert.match(pushClient, /credentials: 'include'/, 'Web Push deve usar o cookie HttpOnly da sessão.');
+assert.match(pushClient, /X-CSRF-Token/, 'Web Push deve enviar o token CSRF.');
 assert.match(api, /REGISTRATION_MAX_FAILED_ATTEMPTS/, 'Confirmação de cadastro deve limitar tentativas incorretas.');
 assert.match(api, /registrationLastSentAt/, 'Confirmação de cadastro deve limitar reenvios.');
 assert.match(api, /timingSafeEqual/, 'Códigos de confirmação devem ser comparados em tempo constante.');

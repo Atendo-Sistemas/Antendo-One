@@ -36,7 +36,7 @@ export const setAuthSession = (token: string, refreshToken?: string) => {
   void refreshToken;
 };
 
-const getCsrfToken = (): string => document.cookie.split('; ').find(item => item.startsWith('atendo_csrf='))?.split('=').slice(1).join('=') || '';
+export const getCsrfToken = (): string => document.cookie.split('; ').find(item => item.startsWith('atendo_csrf='))?.split('=').slice(1).join('=') || '';
 
 let refreshPromise: Promise<boolean> | null = null;
 
