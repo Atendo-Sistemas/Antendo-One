@@ -377,6 +377,7 @@ export const api = {
   async switchDemoUser(userId: string) { return request<any>('/auth/switch-demo', { method: 'POST', body: JSON.stringify({ userId }) }); },
   async startDemoSession(userId?: string) { return request<any>('/auth/demo-session', { method: 'POST', body: JSON.stringify(userId ? { userId } : {}) }); },
   async startSupportSession(targetUserId: string) { return request<any>('/support/sessions', { method: 'POST', body: JSON.stringify({ targetUserId }) }); },
+  async impersonateTenant(tenantId: string) { return request<any>(`/admin/impersonate/${encodeURIComponent(tenantId)}`, { method: 'POST' }); },
   async endSupportSession() { return request<any>('/support/sessions/end', { method: 'POST' }); },
   async getNotificationModuleStatus(tenantId?: string) { return request<any>(`/billing/asaas/notification-module${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`); },
   async selectFreeNotificationModule(data?: any) { return request<any>('/billing/asaas/notification-module/free', { method: 'POST', body: JSON.stringify(data || {}) }); },

@@ -1106,6 +1106,8 @@ export interface TripExpenseReport {
   /** Código legível e token não previsível para validação de documentos avulsos. */
   publicCode?: string;
   publicToken?: string;
+  /** Link público expira 30 dias após geração/finalização. */
+  publicExpiresAt?: string;
   tenantId?: string;
   freightId?: string;
   freightCode?: string;
