@@ -140,6 +140,7 @@ class DatabaseStore {
   budgets: import('../src/types').Budget[] = [];
   tenantBudgetForms: import('../src/types').TenantBudgetForm[] = [];
   freightLocations: import('../src/types').FreightLocationHistoryEntry[] = [];
+  freightAlertDispatches: import('../src/types').FreightAlertDispatch[] = [];
   pages: WebPage[] = [];
   posts: BlogPost[] = [];
   asaasPayments: any[] = [];
@@ -627,6 +628,7 @@ class DatabaseStore {
       vehicles: this.vehicles,
       freights: this.freights,
       freightLocations: persistedFreightLocations,
+      freightAlertDispatches: this.freightAlertDispatches.filter(item => Date.parse(item.createdAt || '') >= Date.now() - 90 * 86400000).slice(0, 10000),
       tripExpenses: this.tripExpenses,
       notifications: this.notifications,
       notificationDeliveries: this.notificationDeliveries,
@@ -675,7 +677,7 @@ class DatabaseStore {
         this.ensureSystemContent();
         return;
       }
-    for (const key of ['tenants', 'users', 'drivers', 'vehicles', 'freights', 'freightLocations', 'tripExpenses', 'notifications', 'notificationDeliveries', 'pushSubscriptions', 'forms', 'formResponses', 'auditLogs', 'errorLogs', 'visitAnalytics', 'driverCompanyLinks', 'driverCompanyProfiles', 'freightInterests', 'companyVehicles', 'companyStops', 'lodgingPartners', 'clients', 'budgets', 'tenantBudgetForms', 'pages', 'posts', 'asaasPayments', 'asaasSubscriptions', 'helpPages', 'legalDocumentVersions']) {
+    for (const key of ['tenants', 'users', 'drivers', 'vehicles', 'freights', 'freightLocations', 'freightAlertDispatches', 'tripExpenses', 'notifications', 'notificationDeliveries', 'pushSubscriptions', 'forms', 'formResponses', 'auditLogs', 'errorLogs', 'visitAnalytics', 'driverCompanyLinks', 'driverCompanyProfiles', 'freightInterests', 'companyVehicles', 'companyStops', 'lodgingPartners', 'clients', 'budgets', 'tenantBudgetForms', 'pages', 'posts', 'asaasPayments', 'asaasSubscriptions', 'helpPages', 'legalDocumentVersions']) {
         if (Array.isArray(state[key])) (this as any)[key] = state[key];
       }
       if (state.whatsappConfigs && typeof state.whatsappConfigs === 'object') {

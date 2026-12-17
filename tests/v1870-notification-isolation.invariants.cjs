@@ -12,10 +12,10 @@ assert.doesNotMatch(api, /sendPushNotificationToAll/, 'broadcast PWA global não
 assert.match(api, /allowedRecipients\.has\(subscriptionKey\)/, 'Web Push deve validar usuário e tenant da assinatura');
 assert.match(api, /const sourceTenantId = typeof values\.tenantId === 'string'/, 'dispatch deve derivar o tenant da operação');
 assert.match(api, /user\.tenantId === sourceTenantId/, 'dispatch deve bloquear destinatários de outros tenants');
-assert.match(api, /const tenantId = user\.tenantId \|\| sourceTenantId \|\| null/, 'canal deve usar o tenant do destinatário');
+assert.match(api, /const tenantId = sourceTenantId \|\| user\.tenantId \|\| null/, 'canal deve usar o tenant da empresa de origem do evento');
 assert.match(api, /const notificationWhatsAppTenantId = user\.role === 'SUPER_ADMIN' \? undefined : tenantId \|\| undefined/, 'Super Admin deve usar o canal global e empresas o próprio canal');
 assert.match(api, /resolveWhatsAppConfig\(notificationWhatsAppTenantId\)/, 'WhatsApp deve resolver o canal por empresa');
-assert.match(api, /const eligibleDrivers = \(targetedDriver \? \[targetedDriver\]/, 'frete direcionado deve notificar somente o motorista selecionado');
+assert.match(api, /const candidates = targetedDriver \? \[targetedDriver\]/, 'frete direcionado deve notificar somente o motorista selecionado');
 assert.match(api, /const driverCanReceiveFreightAlert = \(driver: Driver/, 'alertas devem ter regra central de elegibilidade');
 assert.match(api, /driver\.status !== 'DISPONIVEL'/, 'motoristas indisponíveis não devem receber alertas');
 assert.match(api, /link\.status === 'BLOQUEADO'/, 'vínculos bloqueados não devem receber alertas');
