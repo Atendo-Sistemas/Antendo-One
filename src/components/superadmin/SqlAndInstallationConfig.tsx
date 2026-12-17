@@ -561,7 +561,7 @@ export const SqlAndInstallationConfig: React.FC<SqlAndInstallationConfigProps> =
                 onChange={(e) => setDbForm({ ...dbForm, port: parseInt(e.target.value, 10) || 5432 })}
                 placeholder="5432"
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono"
-              />
+               inputMode="decimal" />
             </div>
 
             <div>

@@ -72,3 +72,62 @@ summary:focus-visible,
   td button, td a, li > button { min-height: 44px; min-width: 44px; }
   td button, td a { display: inline-flex; align-items: center; justify-content: center; }
 }
+
+/* ===== Padrão único de formulários (formato Elo) =====
+   Todos os formulários do sistema no mesmo formato: rótulo acima do campo,
+   campo com toque mínimo de 44px, cantos e foco iguais, fonte de 16px no
+   celular (sem zoom forçado do iOS). O checklist EloLog é documento denso
+   estilo papel e usa .elo-dense para manter a grade compacta. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):not([type="color"]):not(.elo-dense *),
+select:not(.elo-dense *),
+textarea:not(.elo-dense *) {
+  min-height: 44px;
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+textarea:not(.elo-dense *) { min-height: 72px; }
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not(.elo-dense *),
+  select:not(.elo-dense *),
+  textarea:not(.elo-dense *) { font-size: 16px; }
+}
+input:not(.elo-dense *):focus, select:not(.elo-dense *):focus, textarea:not(.elo-dense *):focus {
+  border-color: #10b981;
+  box-shadow: 0 0 0 2px rgb(16 185 129 / 0.25);
+  outline: none;
+}
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 2px rgb(239 68 68 / 0.2);
+}
+input:disabled, select:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
+input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-color: #059669; flex-shrink: 0; }
+form button, [role="dialog"] button[type="submit"] { min-height: 44px; }
+.field-error { display: block; margin-top: 0.25rem; color: #dc2626; font-size: 0.75rem; font-weight: 600; }
+.dark .field-error { color: #f87171; }
+.field-help { display: block; margin-top: 0.25rem; color: #64748b; font-size: 0.75rem; }
+.dark .field-help { color: #94a3b8; }
+
+/* ===== Padrão visual do sistema inteiro ===== */
+button { font: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+@media (max-width: 767px) { button { min-height: 44px; } }
+table { border-collapse: collapse; width: 100%; }
+thead th { text-align: left; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; padding: 0.5rem 0.75rem; }
+.dark thead th { color: #94a3b8; }
+tbody td { padding: 0.625rem 0.75rem; vertical-align: middle; }
+tbody tr { border-top: 1px solid rgb(100 116 139 / 0.15); }
+::selection { background: rgb(16 185 129 / 0.3); }
+.btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; border-radius: 0.75rem; background: #059669; color: #fff; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 700; }
+.btn-primary:hover { background: #047857; }
+.btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; border-radius: 0.75rem; border: 1px solid #cbd5e1; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 700; }
+.dark .btn-secondary { border-color: #475569; }
+.btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; border-radius: 0.75rem; border: 1px solid #fecaca; color: #b91c1c; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 700; }
+.card { border-radius: 1rem; border: 1px solid #e2e8f0; background: #fff; padding: 1.25rem; box-shadow: 0 1px 2px rgb(15 23 42 / 0.05); }
+.dark .card { border-color: #1e293b; background: #0f172a; }
+.page-title { font-size: 1.25rem; font-weight: 900; line-height: 1.25; }
+.section-title { font-size: 1rem; font-weight: 800; line-height: 1.3; }
+.empty-state { padding: 2rem 1rem; text-align: center; color: #64748b; font-size: 0.875rem; }
+.dark .empty-state { color: #94a3b8; }

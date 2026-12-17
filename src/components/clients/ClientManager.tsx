@@ -105,7 +105,7 @@ export const ClientManager: React.FC = () => {
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <div className="space-y-2">
           <div className="flex gap-2">
-            <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void refresh(); }} placeholder="Buscar CNPJ ou razão social" className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 text-sm" />
+            <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void refresh(); }} placeholder="Buscar CNPJ ou razão social" className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 text-sm"  inputMode="numeric" />
             <button onClick={() => void refresh()} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-bold cursor-pointer hover:bg-slate-50">Buscar</button>
           </div>
           {loading ? (
@@ -140,7 +140,7 @@ export const ClientManager: React.FC = () => {
         
         <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 p-5 shadow-sm">
           <div className="mb-4 flex gap-2">
-            <input value={draft.cnpj || ''} onChange={e => setDraft({ ...draft, cnpj: e.target.value })} placeholder="CNPJ" className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+            <input value={draft.cnpj || ''} onChange={e => setDraft({ ...draft, cnpj: e.target.value })} placeholder="CNPJ" className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="numeric" />
             <button onClick={() => void lookup()} disabled={lookupLoading} className="rounded-lg bg-emerald-600 px-3 text-sm font-bold text-white disabled:opacity-50 cursor-pointer hover:bg-emerald-700">{lookupLoading ? 'Consultando…' : 'Preencher dados pelo CNPJ'}</button>
           </div>
           

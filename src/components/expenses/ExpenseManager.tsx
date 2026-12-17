@@ -249,7 +249,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-          />
+           autoCapitalize="characters" />
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">

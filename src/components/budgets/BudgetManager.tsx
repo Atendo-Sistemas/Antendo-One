@@ -266,7 +266,7 @@ export const BudgetManager: React.FC = () => {
                 maxLength={2}
                 onChange={e => setDraft({ ...draft, [key]: { ...val, state: e.target.value.toUpperCase(), mapboxPlaceId: undefined, lat: undefined, lng: undefined }, distanceKm: 0, routeGeometry: null, tolls: 0 })} 
                 className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2 uppercase" 
-              />
+               autoCapitalize="characters" />
             </label>
           </div>
         </div>
@@ -342,7 +342,7 @@ export const BudgetManager: React.FC = () => {
           <div className="grid gap-4 md:grid-cols-2">
             {isSuperAdmin && (
               <label htmlFor="orcamento-campo-21" className="text-sm font-semibold">Empresa do orçamento
-                <select id="orcamento-campo-21" value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+                <select id="orcamento-campo-21" value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" inputMode="numeric">
                   <option value="">Selecione a empresa</option>
                   {tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.legalName || tenant.name} · {tenant.cnpj}</option>)}
                 </select>
@@ -402,10 +402,10 @@ export const BudgetManager: React.FC = () => {
             </label>
             {!isVehicleCargo && <>
               <label htmlFor="orcamento-campo-16" className="text-sm font-semibold">Peso Total (kg)
-                <input id="orcamento-campo-16" type="number" min="0" value={draft.weightKg || 0} onChange={e => setDraft({ ...draft, weightKg: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+                <input id="orcamento-campo-16" type="number" min="0" value={draft.weightKg || 0} onChange={e => setDraft({ ...draft, weightKg: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
               </label>
               <label htmlFor="orcamento-campo-15" className="text-sm font-semibold">Volumes
-                <input id="orcamento-campo-15" type="number" min="0" value={draft.quantity || 0} onChange={e => setDraft({ ...draft, quantity: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+                <input id="orcamento-campo-15" type="number" min="0" value={draft.quantity || 0} onChange={e => setDraft({ ...draft, quantity: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
               </label>
             </>}
             {isVehicleCargo && <label htmlFor="orcamento-campo-14" className="text-sm font-semibold md:col-span-2">Tipo de veículo / caminhão / implemento (opcional)
@@ -425,32 +425,32 @@ export const BudgetManager: React.FC = () => {
               {draft.bodyType === 'OUTRO' && <input value={draft.bodyTypeOther || ''} onChange={e => setDraft({ ...draft, bodyTypeOther: e.target.value })} placeholder="Informe o tipo de carroceria" className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />}
             </label>
             <label htmlFor="orcamento-campo-12" className="text-sm font-semibold">Distância (km)
-              <input id="orcamento-campo-12" type="number" min="0" value={draft.distanceKm || 0} onChange={e => setDraft({ ...draft, distanceKm: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-12" type="number" min="0" value={draft.distanceKm || 0} onChange={e => setDraft({ ...draft, distanceKm: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-11" className="text-sm font-semibold">Valor por km rodado (R$/km)
-              <input id="orcamento-campo-11" type="number" min="0" step="0.01" value={draft.pricePerKm || 0} onChange={e => setDraft({ ...draft, pricePerKm: Number(e.target.value) })} placeholder="Ex.: 4.50" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-11" type="number" min="0" step="0.01" value={draft.pricePerKm || 0} onChange={e => setDraft({ ...draft, pricePerKm: Number(e.target.value) })} placeholder="Ex.: 4.50" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  autoComplete="postal-code" inputMode="decimal" />
               <span className="mt-1 block text-xs font-normal text-slate-500">Cálculo: distância × valor por km = custo da rota.</span>
             </label>
             <label htmlFor="orcamento-campo-10" className="text-sm font-semibold">Tabela de preços
               <input id="orcamento-campo-10" value={draft.priceTableReference || ''} onChange={e => setDraft({ ...draft, priceTableReference: e.target.value })} placeholder="Referência manual" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
             <label htmlFor="orcamento-campo-9" className="text-sm font-semibold">Pedágios Estimados
-              <input id="orcamento-campo-9" type="number" min="0" step="0.01" value={draft.tolls || 0} onChange={e => setDraft({ ...draft, tolls: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-9" type="number" min="0" step="0.01" value={draft.tolls || 0} onChange={e => setDraft({ ...draft, tolls: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-8" className="text-sm font-semibold">Seguro (GRIS/Ad-Valorem)
-              <input id="orcamento-campo-8" type="number" min="0" step="0.01" value={draft.insurance || 0} onChange={e => setDraft({ ...draft, insurance: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-8" type="number" min="0" step="0.01" value={draft.insurance || 0} onChange={e => setDraft({ ...draft, insurance: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-7" className="text-sm font-semibold">Diária do Motorista
-              <input id="orcamento-campo-7" type="number" min="0" step="0.01" value={draft.dailyRate || 0} onChange={e => setDraft({ ...draft, dailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-7" type="number" min="0" step="0.01" value={draft.dailyRate || 0} onChange={e => setDraft({ ...draft, dailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-6" className="text-sm font-semibold">Quantidade de Diárias
-              <input id="orcamento-campo-6" type="number" min="0" value={draft.dailyCount || 0} onChange={e => setDraft({ ...draft, dailyCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-6" type="number" min="0" value={draft.dailyCount || 0} onChange={e => setDraft({ ...draft, dailyCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-5" className="text-sm font-semibold">Quantidade de Ajudantes
-              <input id="orcamento-campo-5" type="number" min="0" value={draft.assistantCount || 0} onChange={e => setDraft({ ...draft, assistantCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-5" type="number" min="0" value={draft.assistantCount || 0} onChange={e => setDraft({ ...draft, assistantCount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-4" className="text-sm font-semibold">Valor Diário (Por Ajudante)
-              <input id="orcamento-campo-4" type="number" min="0" step="0.01" value={draft.assistantDailyRate || 0} onChange={e => setDraft({ ...draft, assistantDailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-4" type="number" min="0" step="0.01" value={draft.assistantDailyRate || 0} onChange={e => setDraft({ ...draft, assistantDailyRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
           </div>
 
@@ -476,14 +476,14 @@ export const BudgetManager: React.FC = () => {
                   onChange={e => { const expenses = [...draft.expenses]; expenses[index] = { ...expense, quantity: Number(e.target.value) }; setDraft({ ...draft, expenses }); }} 
                   className="w-20 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2 text-sm text-center" 
                   title="Quantidade"
-                />
+                 inputMode="decimal" />
                 <input 
                   type="number" min="0" step="0.01" 
                   value={expense.unitPrice} 
                   onChange={e => { const expenses = [...draft.expenses]; expenses[index] = { ...expense, unitPrice: Number(e.target.value) }; setDraft({ ...draft, expenses }); }} 
                   className="w-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2 text-sm text-right" 
                   title="Valor Unitário (R$)"
-                />
+                 inputMode="decimal" />
                 <button 
                   onClick={() => {
                     const expenses = [...draft.expenses];
@@ -504,13 +504,13 @@ export const BudgetManager: React.FC = () => {
 
           <div className="grid gap-4 md:grid-cols-3 pt-6 border-t border-slate-200 dark:border-slate-800">
             <label htmlFor="orcamento-campo-3" className="text-sm font-semibold">Lucro Previsto ({draft.profitType === 'FIXO' ? 'R$' : '%'})
-              <input id="orcamento-campo-3" type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-3" type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-2" className="text-sm font-semibold">Valor Passado ao Motorista
-              <input id="orcamento-campo-2" type="number" value={draft.driverPassed || 0} onChange={e => setDraft({ ...draft, driverPassed: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-2" type="number" value={draft.driverPassed || 0} onChange={e => setDraft({ ...draft, driverPassed: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
             <label htmlFor="orcamento-campo-1" className="text-sm font-semibold">Valor Pago ao Motorista
-              <input id="orcamento-campo-1" type="number" value={draft.driverPaid || 0} onChange={e => setDraft({ ...draft, driverPaid: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+              <input id="orcamento-campo-1" type="number" value={draft.driverPaid || 0} onChange={e => setDraft({ ...draft, driverPaid: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
           </div>
 

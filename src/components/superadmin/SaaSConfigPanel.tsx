@@ -647,9 +647,9 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Nome do plano gratuito<input type="text" value={config.notificationModule?.freePlanName || DEFAULT_NOTIFICATION_MODULE.freePlanName} onChange={e => updateNotificationModuleField('freePlanName', e.target.value)} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Nome do plano de número próprio<input type="text" value={config.notificationModule?.ownNumberPlanName || DEFAULT_NOTIFICATION_MODULE.ownNumberPlanName} onChange={e => updateNotificationModuleField('ownNumberPlanName', e.target.value)} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300">Valor mensal do número próprio (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.ownNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.ownNumberMonthlyPrice} onChange={e => updateNotificationModuleField('ownNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300">Ativação assistida (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.assistedActivationPrice ?? DEFAULT_NOTIFICATION_MODULE.assistedActivationPrice} onChange={e => updateNotificationModuleField('assistedActivationPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
-                  <label className="block font-bold text-slate-600 dark:text-slate-300">Número adicional (R$/mês)<input type="number" min="0" step="0.01" value={config.notificationModule?.extraNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.extraNumberMonthlyPrice} onChange={e => updateNotificationModuleField('extraNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Valor mensal do número próprio (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.ownNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.ownNumberMonthlyPrice} onChange={e => updateNotificationModuleField('ownNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Ativação assistida (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.assistedActivationPrice ?? DEFAULT_NOTIFICATION_MODULE.assistedActivationPrice} onChange={e => updateNotificationModuleField('assistedActivationPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Número adicional (R$/mês)<input type="number" min="0" step="0.01" value={config.notificationModule?.extraNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.extraNumberMonthlyPrice} onChange={e => updateNotificationModuleField('extraNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
                 </div>
                 <p className="text-[10px] text-indigo-800/80 dark:text-indigo-300/80">Preço inicial sugerido: número SaaS sem mensalidade adicional; número próprio R$ 89,90/mês; ativação assistida R$ 149,90 uma vez; número extra R$ 29,90/mês. Todos os valores ficam editáveis aqui.</p>
               </div>
@@ -693,7 +693,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                             value={p.price}
                             onChange={e => updatePlanField(idx, 'price', parseFloat(e.target.value) || 0)}
                             className="w-full pl-6 pr-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-bold text-slate-800 dark:text-white"
-                          />
+                           inputMode="decimal" />
                           <span className="absolute left-2.5 top-2 text-[10px] text-slate-400 font-bold">R$</span>
                         </div>
                       </div>
@@ -706,7 +706,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                           value={p.maxFreightsMonthly}
                           onChange={e => updatePlanField(idx, 'maxFreightsMonthly', parseInt(e.target.value) || 0)}
                           className="w-full px-2.5 py-1.5 mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-semibold"
-                        />
+                         inputMode="decimal" />
                       </div>
                     </div>
 
@@ -721,7 +721,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                             value={p.maxUsers}
                             onChange={e => updatePlanField(idx, 'maxUsers', parseInt(e.target.value) || 0)}
                             className="w-full bg-transparent border-b border-transparent focus:border-slate-300 outline-hidden font-bold py-0.5 text-slate-800 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                       </div>
 
@@ -735,7 +735,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                             value={p.maxDrivers}
                             onChange={e => updatePlanField(idx, 'maxDrivers', parseInt(e.target.value) || 0)}
                             className="w-full bg-transparent border-b border-transparent focus:border-slate-300 outline-hidden font-bold py-0.5 text-slate-800 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                       </div>
                     </div>
@@ -792,7 +792,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       value={config.defaultCommissionPercent}
                       onChange={e => setConfig({ ...config, defaultCommissionPercent: parseFloat(e.target.value) || 0 })}
                       className="w-full pr-8 pl-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold focus:outline-emerald-500"
-                    />
+                     inputMode="decimal" />
                     <span className="absolute right-3 top-2.5 text-slate-400 font-bold">%</span>
                   </div>
                   <p className="text-[10px] text-slate-400 mt-1">Percentual descontado de cada frete intermediado por padrão na criação.</p>
@@ -807,7 +807,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                     value={config.minDriverAge}
                     onChange={e => setConfig({ ...config, minDriverAge: parseInt(e.target.value) || 18 })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold focus:outline-emerald-500"
-                  />
+                   inputMode="decimal" />
                   <p className="text-[10px] text-slate-400 mt-1">Idade civil legal para permitir o registro de motoristas de carga.</p>
                 </div>
 
@@ -820,7 +820,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                     value={config.otpExpirationMinutes}
                     onChange={e => setConfig({ ...config, otpExpirationMinutes: parseInt(e.target.value) || 5 })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold focus:outline-emerald-500"
-                  />
+                   inputMode="decimal" />
                   <p className="text-[10px] text-slate-400 mt-1">Tempo em minutos até que os códigos OTP enviados expirem.</p>
                 </div>
 
@@ -1488,7 +1488,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       onChange={e => updateEmailConfigField('host', e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
                       placeholder="smtp.seuprovedor.com"
-                    />
+                     autoComplete="email" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Porta</label>
@@ -1498,7 +1498,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       value={config.emailConfig?.port || 587}
                       onChange={e => updateEmailConfigField('port', Number(e.target.value) || 587)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                    />
+                     autoComplete="email" inputMode="decimal" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Usuário SMTP</label>
@@ -1508,7 +1508,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       onChange={e => updateEmailConfigField('user', e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
                       placeholder="usuario@dominio.com"
-                    />
+                     autoComplete="email" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Senha SMTP</label>
@@ -1518,7 +1518,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       onChange={e => updateEmailConfigField('password', e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
                       placeholder="********"
-                    />
+                     autoComplete="email" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">E-mail remetente</label>
@@ -1528,7 +1528,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       onChange={e => updateEmailConfigField('senderEmail', e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
                       placeholder="naoresponda@empresa.com"
-                    />
+                     autoComplete="email" inputMode="email" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">E-mail de teste</label>
@@ -1538,7 +1538,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       onChange={e => updateEmailConfigField('testEmail', e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
                       placeholder="destino@empresa.com"
-                    />
+                     autoComplete="email" inputMode="email" />
                   </div>
                 </div>
 
@@ -1638,7 +1638,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       value={config.notificationModule?.ownNumberMonthlyPrice || 0}
                       onChange={e => updateNotificationModuleField('ownNumberMonthlyPrice', Number(e.target.value) || 0)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                    />
+                     inputMode="decimal" />
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Taxa de ativação assistida</label>
@@ -1649,7 +1649,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       value={config.notificationModule?.assistedActivationPrice || 0}
                       onChange={e => updateNotificationModuleField('assistedActivationPrice', Number(e.target.value) || 0)}
                       className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                    />
+                     inputMode="decimal" />
                   </div>
                 </div>
 
@@ -1832,7 +1832,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                       value={testPhone}
                       onChange={e => setTestPhone(e.target.value.replace(/\D/g, ''))}
                       className="w-full px-2.5 py-1.5 mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-mono"
-                    />
+                     autoComplete="tel" inputMode="tel" />
                   </div>
 
                   <div className="sm:col-span-2">

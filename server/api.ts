@@ -5333,6 +5333,16 @@ apiRouter.post('/company-stops', async (req: AuthenticatedRequest, res: Response
   const stop: CompanyStop = { id: `stop-${randomUUID()}`, tenantId, name: String(name).trim(), type, address: String(address).trim(), city: String(city).trim(), state: String(state).trim().toUpperCase(), phone: phone ? String(phone).trim() : undefined, notes: notes ? String(notes).trim() : undefined, active: true, createdAt: now, updatedAt: now };
   db.companyStops.push(stop); await db.persistNow(); return res.status(201).json(stop);
 });
+apiRouter.put('/company-stops/:id', async (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageLocalResources(req.user)) return res.status(403).json({ error: 'Somente administradores podem editar paradas.' });
+  const tenantId = resourceTenantId(req);
+  const stop = db.companyStops.find(item => item.id === req.params.id && item.tenantId === tenantId && item.active);
+  if (!stop) return res.status(404).json({ error: 'Local não encontrado.' });
+  const { name, type, address, city, state, phone, notes } = req.body || {};
+  if (!name || !address || !city || !state) return res.status(400).json({ error: 'Nome, endereço, cidade e estado são obrigatórios.' });
+  Object.assign(stop, { name: String(name).trim(), type: type || stop.type, address: String(address).trim(), city: String(city).trim(), state: String(state).trim().toUpperCase(), phone: phone ? String(phone).trim() : undefined, notes: notes ? String(notes).trim() : undefined, updatedAt: new Date().toISOString() });
+  await db.persistNow(); return res.json(stop);
+});
 apiRouter.get('/lodging-partners', (req: AuthenticatedRequest, res: Response) => {
   if (!req.user || !TENANT_USER_ROLES.includes(req.user.role)) return res.status(403).json({ error: 'Acesso não autorizado.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : req.user.tenantId;
@@ -5349,6 +5359,16 @@ apiRouter.post('/lodging-partners', async (req: AuthenticatedRequest, res: Respo
   db.lodgingPartners.push(partner); await db.persistNow(); return res.status(201).json(partner);
 });
 
+apiRouter.put('/lodging-partners/:id', async (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageLocalResources(req.user)) return res.status(403).json({ error: 'Somente administradores podem editar hospedagens.' });
+  const tenantId = resourceTenantId(req);
+  const partner = db.lodgingPartners.find(item => item.id === req.params.id && item.tenantId === tenantId && item.active);
+  if (!partner) return res.status(404).json({ error: 'Hospedagem não encontrada.' });
+  const { name, address, city, state, phone, discount, rules } = req.body || {};
+  if (!name || !address || !city || !state) return res.status(400).json({ error: 'Nome, endereço, cidade e estado são obrigatórios.' });
+  Object.assign(partner, { name: String(name).trim(), address: String(address).trim(), city: String(city).trim(), state: String(state).trim().toUpperCase(), phone: phone ? String(phone).trim() : undefined, discount: discount ? String(discount).trim() : undefined, rules: rules ? String(rules).trim() : undefined, updatedAt: new Date().toISOString() });
+  await db.persistNow(); return res.json(partner);
+});
 // List forms for tenant
 apiRouter.get('/forms', (req: AuthenticatedRequest, res: Response) => {
   const { triggerEvent } = req.query;

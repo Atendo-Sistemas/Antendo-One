@@ -213,7 +213,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     onChange={e => setEmail(e.target.value)}
                     className="w-full pl-3 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     placeholder="email@empresa.com.br"
-                  />
+                   autoComplete="email" inputMode="email" />
                 </div>
               </div>
 
@@ -229,7 +229,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     onChange={e => setPhone(e.target.value)}
                     className="w-full pl-3 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     placeholder="(11) 98765-4321"
-                  />
+                   autoComplete="tel" inputMode="tel" />
                 </div>
               </div>
             </div>
@@ -293,7 +293,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     onChange={e => setState(e.target.value.toUpperCase())}
                     className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     placeholder="SP"
-                  />
+                   autoCapitalize="characters" />
                 </div>
               </div>
             </div>

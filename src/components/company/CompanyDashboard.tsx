@@ -202,7 +202,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
             value={searchCity}
             onChange={e => setSearchCity(e.target.value)}
             className="w-full bg-transparent text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
-          />
+           inputMode="numeric" />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

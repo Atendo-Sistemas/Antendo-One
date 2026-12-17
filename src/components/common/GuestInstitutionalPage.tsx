@@ -738,7 +738,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                       onChange={e => setContactEmail(e.target.value)}
                       placeholder="Ex: joao@suatransportadora.com"
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
-                    />
+                     inputMode="email" />
                   </div>
 
                   <div>
@@ -831,7 +831,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                         onChange={e => setLoginEmail(e.target.value)}
                         placeholder="Ex: joao@transportadora.com"
                         className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
-                      />
+                       inputMode="email" />
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     </div>
                   </div>
@@ -1047,7 +1047,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           onChange={e => setRegEmail(e.target.value)}
                           placeholder="Ex: responsavel@email.com"
                           className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
-                        />
+                         inputMode="email" />
                         <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
                     </div>

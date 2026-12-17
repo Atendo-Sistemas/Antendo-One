@@ -270,7 +270,7 @@ export const DriverManager: React.FC = () => {
                 onChange={e => setSearchTerm(e.target.value)}
                 placeholder="Buscar por nome, CPF, CNH ou cidade do motorista..."
                 className="w-full pl-9 pr-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all"
-              />
+               inputMode="numeric" />
             </div>
           </div>
           
@@ -330,11 +330,11 @@ export const DriverManager: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 block">Telefone <span className="text-red-500">*</span></span>
-                    <input required value={phone} onChange={e => setPhone(e.target.value)} placeholder="(11) 99999-9999" className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" />
+                    <input required value={phone} onChange={e => setPhone(e.target.value)} placeholder="(11) 99999-9999" className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium"  autoComplete="tel" inputMode="tel" />
                   </label>
                   <label className="block">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 block">CPF</span>
-                    <input value={cpf} onChange={e => setCpf(e.target.value)} placeholder="000.000.000-00" className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium font-mono" />
+                    <input value={cpf} onChange={e => setCpf(e.target.value)} placeholder="000.000.000-00" className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium font-mono"  inputMode="numeric" />
                   </label>
                 </div>
                 
@@ -358,7 +358,7 @@ export const DriverManager: React.FC = () => {
                   )}
                   <label className="block">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 block">Estado (UF)</span>
-                    <input maxLength={2} value={state} onChange={e => setState(e.target.value.toUpperCase())} className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium uppercase" />
+                    <input maxLength={2} value={state} onChange={e => setState(e.target.value.toUpperCase())} className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium uppercase"  autoCapitalize="characters" />
                   </label>
                   {fCnh.enabled && (
                     <label className="block">
@@ -417,12 +417,12 @@ export const DriverManager: React.FC = () => {
               {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</div>}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="sm:col-span-2"><span className="field-label">Nome completo <b>*</b></span><input required value={name} onChange={event => setName(event.target.value)} placeholder="Ex.: João da Silva" className="form-control" /></label>
-                <label><span className="field-label">E-mail <b>*</b></span><input required type="email" value={createEmail} onChange={event => setCreateEmail(event.target.value)} placeholder="motorista@empresa.com.br" className="form-control" /></label>
-                <label><span className="field-label">Telefone / WhatsApp <b>*</b></span><input required value={phone} onChange={event => setPhone(event.target.value)} placeholder="(11) 99999-9999" className="form-control" /></label>
-                <label><span className="field-label">CPF <b>*</b></span><input required value={cpf} onChange={event => setCpf(event.target.value)} placeholder="000.000.000-00" className="form-control font-mono" /></label>
+                <label><span className="field-label">E-mail <b>*</b></span><input required type="email" value={createEmail} onChange={event => setCreateEmail(event.target.value)} placeholder="motorista@empresa.com.br" className="form-control"  autoComplete="email" inputMode="email" /></label>
+                <label><span className="field-label">Telefone / WhatsApp <b>*</b></span><input required value={phone} onChange={event => setPhone(event.target.value)} placeholder="(11) 99999-9999" className="form-control"  autoComplete="tel" inputMode="tel" /></label>
+                <label><span className="field-label">CPF <b>*</b></span><input required value={cpf} onChange={event => setCpf(event.target.value)} placeholder="000.000.000-00" className="form-control font-mono"  inputMode="numeric" /></label>
                 <label><span className="field-label">CNH <b>*</b></span><input required value={cnh} onChange={event => setCnh(event.target.value)} placeholder="Número da CNH" className="form-control font-mono" /></label>
                 <label><span className="field-label">Cidade</span><input value={city} onChange={event => setCity(event.target.value)} placeholder="Cidade" className="form-control" /></label>
-                <label><span className="field-label">UF</span><input maxLength={2} value={state} onChange={event => setState(event.target.value.toUpperCase())} placeholder="SP" className="form-control uppercase" /></label>
+                <label><span className="field-label">UF</span><input maxLength={2} value={state} onChange={event => setState(event.target.value.toUpperCase())} placeholder="SP" className="form-control uppercase"  autoCapitalize="characters" /></label>
               </div>
               <div className="flex justify-end gap-3 border-t border-slate-100 pt-5 dark:border-slate-800"><button type="button" onClick={() => setModal(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">Cancelar</button><button type="submit" disabled={saving} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">{saving ? 'Salvando...' : 'Salvar motorista'}</button></div>
             </form>
@@ -436,7 +436,7 @@ export const DriverManager: React.FC = () => {
             <div className="flex items-center justify-between bg-gradient-to-r from-slate-800 to-slate-700 px-6 py-5 text-white"><div><p className="text-[10px] font-black uppercase tracking-widest text-slate-300">Cadastro compartilhado</p><h2 className="text-xl font-black">Consultar motorista</h2><p className="mt-1 text-xs text-slate-300">Use telefone ou CNH para localizar um cadastro existente.</p></div><button type="button" onClick={() => setModal(null)} className="rounded-xl p-2 text-white/80 hover:bg-white/20 hover:text-white cursor-pointer"><X className="h-5 w-5" /></button></div>
             <form onSubmit={handleLookup} className="space-y-5 p-6">
               {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</div>}
-              <label><span className="field-label">Telefone / WhatsApp</span><input value={lookupPhone} onChange={event => setLookupPhone(event.target.value)} placeholder="(11) 99999-9999" className="form-control" /></label>
+              <label><span className="field-label">Telefone / WhatsApp</span><input value={lookupPhone} onChange={event => setLookupPhone(event.target.value)} placeholder="(11) 99999-9999" className="form-control"  autoComplete="tel" inputMode="tel" /></label>
               <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">ou</div>
               <label><span className="field-label">CNH</span><input value={lookupCnh} onChange={event => setLookupCnh(event.target.value)} placeholder="Número da CNH" className="form-control font-mono" /></label>
               <div className="flex justify-end gap-3 border-t border-slate-100 pt-5 dark:border-slate-800"><button type="button" onClick={() => setModal(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">Cancelar</button><button type="submit" disabled={saving} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">{saving ? 'Consultando...' : 'Consultar cadastro'}</button></div>
