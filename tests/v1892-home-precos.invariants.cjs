@@ -30,6 +30,7 @@ assert.doesNotMatch(api, /maxUsers: 5,\s*\n\s*maxDrivers: 20/);
 const db = read('server/db.ts');
 assert.match(db, /plans: planCatalog\(\)/);
 assert.match(db, /pricingVersion !== PRICING_VERSION/);
+assert.match(db, /pricingVersion: persisted\.pricingVersion/);
 assert.match(db, /contato@atendo\.log\.br/);
 assert.doesNotMatch(db, /price: 299|price: 1499/);
 
