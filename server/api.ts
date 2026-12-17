@@ -14,6 +14,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { buildAtendoCrmCreateTenantRequest, externalTenantIdFromResponse } from './atendoCrmProvisioning';
 import { sanitizeServerHtml } from './sanitizeHtml';
 import { APP_VERSION } from '../src/version';
+import { TRIAL_DAYS, canonicalPlan, cyclePrice, isPlanId, planLimitsFor, DEFAULT_NOTIFICATION_MODULE } from '../src/plans';
 import { isValidCnpj, isValidCpf } from '../src/utils/documents';
 import {
   User,
@@ -803,10 +804,15 @@ const renderLoginOtpMessage = (code: string, validityMinutes: number, tenantId?:
   }).trim();
 };
 
+// WhatsApp número próprio: incluído nos planos Profissional/Empresarial
+// (tabela 2026-12-17) ou contratado como módulo avulso ativo.
+const tenantOwnWhatsAppIncluded = (tenant?: Tenant | null): boolean =>
+  Boolean(tenant && canonicalPlan(tenant.plan).ownWhatsAppIncluded);
 const tenantOwnNumberActive = (tenantId?: string | null): boolean => {
   if (!tenantId) return false;
   const tenant = db.tenants.find(item => item.id === tenantId);
-  return Boolean(tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus === 'ACTIVE');
+  return Boolean(tenantOwnWhatsAppIncluded(tenant)
+    || (tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus === 'ACTIVE'));
 };
 
 const notificationTemplateForTenant = (eventKey: string, tenantId?: string | null): NotificationTemplate | undefined => {
@@ -2384,16 +2390,7 @@ const asaasCycles = new Set(['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI
     return subscriptions.find((item: any) => String(item?.externalReference || '').startsWith(prefix) && isOpenAsaasSubscription(item));
   };
 
-const DEFAULT_NOTIFICATION_MODULE_CONFIG: NotificationModuleConfig = {
-  enabled: true,
-  freePlanName: 'WhatsApp SaaS — Gratuito',
-  freePlanDescription: 'Notificações usando o telefone oficial da plataforma.',
-  ownNumberPlanName: 'WhatsApp Próprio da Empresa',
-  ownNumberPlanDescription: 'Notificações usando o número e canal WhatsApp da empresa.',
-  ownNumberMonthlyPrice: 89.90,
-  assistedActivationPrice: 149.90,
-  extraNumberMonthlyPrice: 29.90
-};
+const DEFAULT_NOTIFICATION_MODULE_CONFIG: NotificationModuleConfig = { ...DEFAULT_NOTIFICATION_MODULE };
 const getNotificationModuleConfig = (): NotificationModuleConfig => ({
   ...DEFAULT_NOTIFICATION_MODULE_CONFIG,
   ...(db.saasGlobalConfig.notificationModule || {})
@@ -2409,14 +2406,17 @@ const canManageNotificationBilling = (req: AuthenticatedRequest, tenant: Tenant 
   if (req.user.role === 'SUPER_ADMIN') return true;
   return ['ADMIN', 'EMPRESA_SUPER_ADMIN'].includes(req.user.role) && req.user.tenantId === tenant.id;
 };
-const planLimitsFromConfig = (plan: any) => ({
-  maxUsers: Number(plan?.maxUsers) || (plan?.id === 'EMPRESARIAL' ? 100 : plan?.id === 'PROFISSIONAL' ? 25 : 5),
-  maxDrivers: Number(plan?.maxDrivers) || (plan?.id === 'EMPRESARIAL' ? 500 : plan?.id === 'PROFISSIONAL' ? 100 : 20),
-  maxFreightsMonthly: Number(plan?.maxFreightsMonthly) || (plan?.id === 'EMPRESARIAL' ? 2000 : plan?.id === 'PROFISSIONAL' ? 500 : 50),
-  customForms: plan?.id !== 'BASICO',
-  exportReports: true,
-  prioritySupport: plan?.id === 'EMPRESARIAL'
-});
+const planLimitsFromConfig = (plan: any) => {
+  const canonical = planLimitsFor(plan?.id);
+  return {
+    maxUsers: Number(plan?.maxUsers) || canonical.maxUsers,
+    maxDrivers: Number(plan?.maxDrivers) || canonical.maxDrivers,
+    maxFreightsMonthly: Number(plan?.maxFreightsMonthly) || canonical.maxFreightsMonthly,
+    customForms: canonical.customForms,
+    exportReports: canonical.exportReports,
+    prioritySupport: canonical.prioritySupport
+  };
+};
 const applyPlanConfigToTenant = (tenant: Tenant, plan: any) => {
   tenant.plan = plan.id;
   tenant.planLimits = planLimitsFromConfig(plan);
@@ -2433,7 +2433,7 @@ const notificationStatusForTenant = (tenant: Tenant): NotificationModuleStatus =
     billingStatus,
     subscriptionId: tenant.notificationSubscriptionId,
     nextDueDate: tenant.notificationBillingNextDueDate,
-    canUseOwnNumber: plan === 'OWN_NUMBER' && billingStatus === 'ACTIVE',
+    canUseOwnNumber: tenantOwnWhatsAppIncluded(tenant) || (plan === 'OWN_NUMBER' && billingStatus === 'ACTIVE'),
     config: getNotificationModuleConfig()
   };
 };
@@ -2554,7 +2554,7 @@ apiRouter.post('/billing/asaas/subscribe', async (req: AuthenticatedRequest, res
   try {
     const response = await fetch(`${getAsaasBaseUrl()}/subscriptions`, {
       method: 'POST', headers: getAsaasHeaders(),
-      body: JSON.stringify({ customer: customer.id, billingType, nextDueDate: dueDate, value: Number(plan.price), cycle, description: `Plano ${plan.name} — ${tenant.name}`, externalReference })
+      body: JSON.stringify({ customer: customer.id, billingType, nextDueDate: dueDate, value: cyclePrice(Number(plan.price), cycle), cycle, description: `Plano ${plan.name} — ${tenant.name}`, externalReference })
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) return res.status(response.status).json({ error: asaasSafeError(body, 'Falha ao criar assinatura Asaas.') });
@@ -2565,10 +2565,10 @@ apiRouter.post('/billing/asaas/subscribe', async (req: AuthenticatedRequest, res
     (tenant as any).billingStatus = 'PENDING';
     (tenant as any).billingCycle = cycle;
     (tenant as any).billingNextDueDate = body.nextDueDate || dueDate;
-    const record = { asaasSubscriptionId: body.id, tenantId: tenant.id, planId: plan.id, value: Number(plan.price), billingType, cycle, status: body.status || 'PENDING', nextDueDate: body.nextDueDate || dueDate, externalReference, webhookEventIds: [], createdAt: now, updatedAt: now };
+    const record = { asaasSubscriptionId: body.id, tenantId: tenant.id, planId: plan.id, value: cyclePrice(Number(plan.price), cycle), billingType, cycle, status: body.status || 'PENDING', nextDueDate: body.nextDueDate || dueDate, externalReference, webhookEventIds: [], createdAt: now, updatedAt: now };
     db.asaasSubscriptions.unshift(record);
     db.addAuditLog({ ip: requestIp(req), tenantId: tenant.id, userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'ASAAS_SUBSCRIPTION_CREATED', entity: 'AsaasSubscription', entityId: String(body.id), details: `Assinatura recorrente do plano ${plan.id} criada no ambiente ${db.saasGlobalConfig.asaasConfig?.environment}.` });
-    void dispatchConfiguredNotification('PAGAMENTO_CRIADO', db.users.filter(user => user.tenantId === tenant.id && ['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(user.role)), { nome: req.user.name, empresa: tenant.name, plano: plan.name, valor: `R$ ${Number(plan.price).toFixed(2)}`, tenantId: tenant.id, link: body.invoiceUrl || '' });
+    void dispatchConfiguredNotification('PAGAMENTO_CRIADO', db.users.filter(user => user.tenantId === tenant.id && ['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(user.role)), { nome: req.user.name, empresa: tenant.name, plano: plan.name, valor: `R$ ${cyclePrice(Number(plan.price), cycle).toFixed(2)}`, tenantId: tenant.id, link: body.invoiceUrl || '' });
     await db.persistNow();
     return res.status(201).json({ id: body.id, status: body.status, cycle, nextDueDate: body.nextDueDate || dueDate, value: body.value || Number(plan.price) });
   } catch (_error) {
@@ -2621,7 +2621,7 @@ apiRouter.post('/billing/asaas/subscription/change-plan', async (req: Authentica
   const nextDueDate = req.body?.nextDueDate === undefined ? undefined : String(req.body.nextDueDate || '');
   if (nextDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextDueDate)) return res.status(400).json({ error: 'A próxima data de vencimento deve usar o formato AAAA-MM-DD.' });
   const updatePendingPayments = req.body?.updatePendingPayments === true;
-  const payload: Record<string, unknown> = { value: Number(plan.price), cycle, billingType, description: `Plano ${plan.name} — ${tenant.name}`, updatePendingPayments };
+  const payload: Record<string, unknown> = { value: cyclePrice(Number(plan.price), cycle), cycle, billingType, description: `Plano ${plan.name} — ${tenant.name}`, updatePendingPayments };
   if (nextDueDate) payload.nextDueDate = nextDueDate;
   try {
     const response = await fetch(`${getAsaasBaseUrl()}/subscriptions/${encodeURIComponent(String(subscription.asaasSubscriptionId))}`, { method: 'PUT', headers: getAsaasHeaders(), body: JSON.stringify(payload) });
@@ -2629,7 +2629,7 @@ apiRouter.post('/billing/asaas/subscription/change-plan', async (req: Authentica
     if (!response.ok) return res.status(response.status).json({ error: asaasSafeError(body, 'Falha ao atualizar assinatura Asaas.') });
     applyPlanConfigToTenant(tenant, plan);
     subscription.planId = plan.id;
-    subscription.value = Number(body.value ?? plan.price);
+    subscription.value = Number(body.value ?? cyclePrice(Number(plan.price), cycle));
     subscription.cycle = body.cycle || cycle;
     subscription.billingType = body.billingType || billingType;
     subscription.status = body.status || subscription.status;
@@ -3293,6 +3293,7 @@ const pendingRegistrations = new Map<string, {
   termsVersion?: string;
   privacyVersion?: string;
   acceptedAt?: string;
+  planId?: string;
 }>();
 const registrationLastSentAt = new Map<string, number>();
 const REGISTRATION_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -3608,7 +3609,8 @@ async function provisionAtendoCrmTenant(tenant: Tenant): Promise<AtendoProvision
 
 // Register Company (Tenant + Admin User in PENDENTE state)
 apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: Response) => {
-  const { companyName, cnpj, responsibleName, email, phone, password, termsAccepted, privacyAccepted } = req.body || {};
+  const { companyName, cnpj, responsibleName, email, phone, password, termsAccepted, privacyAccepted, planId } = req.body || {};
+  const selectedPlan = isPlanId(planId) ? canonicalPlan(planId).id : 'BASICO';
   const normalizedCompanyName = String(companyName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
   const normalizedCnpj = normalizePublicIdentity(cnpj);
   const normalizedResponsibleName = String(responsibleName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
@@ -3663,7 +3665,8 @@ apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: 
     privacyAccepted: true,
     termsVersion: CURRENT_LEGAL_VERSIONS.terms,
     privacyVersion: CURRENT_LEGAL_VERSIONS.privacy,
-    acceptedAt: new Date().toISOString()
+    acceptedAt: new Date().toISOString(),
+    planId: selectedPlan
   });
   registrationLastSentAt.set(key, Date.now());
   recordOtpSend(cleanRegistrationPhone);
@@ -3739,17 +3742,10 @@ apiRouter.post('/auth/verify-registration', async (req: AuthenticatedRequest, re
     city: 'São Paulo',
     state: 'SP',
     status: 'PENDENTE', // Crucial: Starts as PENDENTE
-    notificationPlan: 'SAAS_FREE',
-    notificationBillingStatus: 'NOT_REQUIRED',
-    plan: 'BASICO',
-    planLimits: {
-      maxUsers: 5,
-      maxDrivers: 20,
-      maxFreightsMonthly: 50,
-      customForms: false,
-      exportReports: true,
-      prioritySupport: false
-    },
+    notificationPlan: canonicalPlan(pending.planId).ownWhatsAppIncluded ? 'OWN_NUMBER' : 'SAAS_FREE',
+    notificationBillingStatus: canonicalPlan(pending.planId).ownWhatsAppIncluded ? 'ACTIVE' : 'NOT_REQUIRED',
+    plan: canonicalPlan(pending.planId).id,
+    planLimits: planLimitsFor(pending.planId),
     createdAt: now,
     updatedAt: now
   };
@@ -3905,14 +3901,7 @@ apiRouter.post('/tenants', async (req: AuthenticatedRequest, res: Response) => {
     notificationBillingStatus: 'NOT_REQUIRED',
     plan: selectedPlan,
     allowedOperations: Array.isArray(allowedOperations) && allowedOperations.length ? allowedOperations : ['CARGA_GERAL'],
-    planLimits: {
-      maxUsers: selectedPlan === 'EMPRESARIAL' ? 100 : selectedPlan === 'PROFISSIONAL' ? 25 : 5,
-      maxDrivers: selectedPlan === 'EMPRESARIAL' ? 500 : selectedPlan === 'PROFISSIONAL' ? 100 : 20,
-      maxFreightsMonthly: selectedPlan === 'EMPRESARIAL' ? 2000 : selectedPlan === 'PROFISSIONAL' ? 500 : 50,
-      customForms: selectedPlan !== 'BASICO',
-      exportReports: true,
-      prioritySupport: selectedPlan === 'EMPRESARIAL'
-    },
+    planLimits: planLimitsFor(selectedPlan),
     atendoCrmProvisioningStatus: 'PENDING',
     createdAt: now,
     updatedAt: now
@@ -4002,14 +3991,7 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
 
   if (plan && plan !== tenant.plan) {
     tenant.plan = plan;
-    tenant.planLimits = {
-      maxUsers: plan === 'EMPRESARIAL' ? 100 : plan === 'PROFISSIONAL' ? 25 : 5,
-      maxDrivers: plan === 'EMPRESARIAL' ? 500 : plan === 'PROFISSIONAL' ? 100 : 20,
-      maxFreightsMonthly: plan === 'EMPRESARIAL' ? 2000 : plan === 'PROFISSIONAL' ? 500 : 50,
-      customForms: plan !== 'BASICO',
-      exportReports: true,
-      prioritySupport: plan === 'EMPRESARIAL'
-    };
+    tenant.planLimits = planLimitsFor(plan);
   }
 
   if (status && status !== tenant.status) {
@@ -4021,6 +4003,14 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
           u.status = 'ATIVO';
         }
       });
+      // Teste grátis de 14 dias sem cartão, a partir da aprovação. Ao
+      // vencer, nada é apagado: o vencimento fica registrado para a
+      // cobrança/ativação comercial (corte é decisão separada).
+      if (!tenant.trialEndsAt && tenant.billingStatus !== 'ACTIVE') {
+        tenant.trialStartedAt = new Date().toISOString();
+        tenant.trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
+        tenant.billingNextDueDate = tenant.trialEndsAt;
+      }
       // The approval message must go to the responsible person who completed
       // the registration, not to every tenant user or the gateway sender.
       const responsibleUser = db.users.find(user =>
@@ -4071,14 +4061,7 @@ apiRouter.post('/tenants/:id/activate-plan', async (req: AuthenticatedRequest, r
   const days = Number(req.body?.days ?? 30);
   if (!Number.isInteger(days) || days < 1 || days > 3660) return res.status(400).json({ error: 'A validade deve ser um número inteiro entre 1 e 3660 dias.' });
   tenant.plan = plan;
-  tenant.planLimits = {
-    maxUsers: plan === 'EMPRESARIAL' ? 100 : plan === 'PROFISSIONAL' ? 25 : 5,
-    maxDrivers: plan === 'EMPRESARIAL' ? 500 : plan === 'PROFISSIONAL' ? 100 : 20,
-    maxFreightsMonthly: plan === 'EMPRESARIAL' ? 2000 : plan === 'PROFISSIONAL' ? 500 : 50,
-    customForms: plan !== 'BASICO',
-    exportReports: true,
-    prioritySupport: plan === 'EMPRESARIAL'
-  };
+  tenant.planLimits = planLimitsFor(plan);
   tenant.status = 'ATIVA';
   tenant.billingStatus = 'ACTIVE';
   tenant.billingCycle = 'MANUAL';
@@ -6071,8 +6054,10 @@ apiRouter.post('/forms/responses', async (req: AuthenticatedRequest, res: Respon
 
 function resolveWhatsAppConfig(tenantId?: string): WhatsAppConfig {
   const tenant = tenantId ? db.tenants.find(item => item.id === tenantId) : undefined;
-  if (tenant?.notificationPlan === 'SAAS_FREE') return db.globalWhatsAppConfig;
-  if (tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus !== 'ACTIVE') return db.globalWhatsAppConfig;
+  if (!tenantOwnWhatsAppIncluded(tenant)) {
+    if (tenant?.notificationPlan === 'SAAS_FREE') return db.globalWhatsAppConfig;
+    if (tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus !== 'ACTIVE') return db.globalWhatsAppConfig;
+  }
   const tenantConfig = tenantId ? db.whatsappConfigs.get(tenantId) : undefined;
   // Persisted tenant configs may have a redacted/empty token after hydration when
   // no matching encrypted tenant secret exists. Never let that shadow the valid
@@ -6456,8 +6441,8 @@ apiRouter.post('/integrations/whatsapp/config', async (req: AuthenticatedRequest
   }
   if (!scope.isGlobal && req.user?.role !== 'SUPER_ADMIN') {
     const tenant = db.tenants.find(item => item.id === scope.tenantId);
-    if (tenant?.notificationPlan === 'SAAS_FREE') return res.status(402).json({ error: 'O plano gratuito usa o telefone SaaS. Contrate o módulo de número próprio para cadastrar outro canal.' });
-    if (tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus !== 'ACTIVE') return res.status(402).json({ error: 'A assinatura do número próprio ainda não está ativa no Asaas.' });
+    if (!tenantOwnWhatsAppIncluded(tenant) && tenant?.notificationPlan === 'SAAS_FREE') return res.status(402).json({ error: 'Seu plano usa o WhatsApp da plataforma, incluído na mensalidade. O número próprio está incluído nos planos Profissional e Empresarial ou como módulo avulso.' });
+    if (!tenantOwnWhatsAppIncluded(tenant) && tenant?.notificationPlan === 'OWN_NUMBER' && tenant.notificationBillingStatus !== 'ACTIVE') return res.status(402).json({ error: 'A assinatura do número próprio ainda não está ativa.' });
   }
 
   const { baseUrl, token, defaultChannelNumber, isActive, autoNotifyChecklist, autoNotifyFreightStatus } = req.body || {};
@@ -7513,7 +7498,8 @@ const safePlanConfig = (plan: any) => plan && typeof plan.id === 'string' ? {
   maxFreightsMonthly: safeConfigNumber(plan.maxFreightsMonthly, 0, 0, 100000000),
   maxUsers: safeConfigNumber(plan.maxUsers, 0, 0, 1000000),
   maxDrivers: safeConfigNumber(plan.maxDrivers, 0, 0, 1000000),
-  isActive: Boolean(plan.isActive)
+  isActive: Boolean(plan.isActive),
+  ownWhatsAppIncluded: Boolean(plan.ownWhatsAppIncluded)
 } : null;
 
 const safeNotificationModule = (module: any) => module ? {
@@ -7524,7 +7510,9 @@ const safeNotificationModule = (module: any) => module ? {
   ownNumberPlanDescription: safeConfigText(module.ownNumberPlanDescription, 1000),
   ownNumberMonthlyPrice: safeConfigNumber(module.ownNumberMonthlyPrice, 0, 0, 100000000),
   assistedActivationPrice: safeConfigNumber(module.assistedActivationPrice, 0, 0, 100000000),
-  extraNumberMonthlyPrice: safeConfigNumber(module.extraNumberMonthlyPrice, 0, 0, 100000000)
+  extraNumberMonthlyPrice: safeConfigNumber(module.extraNumberMonthlyPrice, 0, 0, 100000000),
+  includedMessagesMonthly: safeConfigNumber(module.includedMessagesMonthly, 1000, 0, 100000000),
+  extraMessagePrice: safeConfigNumber(module.extraMessagePrice, 0.10, 0, 1000)
 } : undefined;
 
 const exposeSafeSaaSConfig = (config: any) => ({
@@ -7536,6 +7524,7 @@ const exposeSafeSaaSConfig = (config: any) => ({
   minDriverAge: safeConfigNumber(config.minDriverAge, 18, 0, 120),
   otpExpirationMinutes: safeConfigNumber(config.otpExpirationMinutes, 5, 1, 60),
   allowSelfRegistration: Boolean(config.allowSelfRegistration),
+  pricingVersion: safeConfigText(config.pricingVersion, 40),
   showDemoSwitcher: Boolean(config.showDemoSwitcher),
   plans: Array.isArray(config.plans) ? config.plans.map(safePlanConfig).filter(Boolean) : [],
   layout: safeLayoutConfig(config.layout),

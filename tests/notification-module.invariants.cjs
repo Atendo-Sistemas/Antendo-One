@@ -15,8 +15,9 @@ if (!types.includes("export type NotificationModulePlan = 'SAAS_FREE' | 'OWN_NUM
 if (!types.includes('notificationBillingStatus?: NotificationBillingStatus')) throw new Error('Tenant não possui estado de cobrança do módulo.');
 if (!types.includes('ownNumberMonthlyPrice: number')) throw new Error('Preço do número próprio não está tipado.');
 if (!types.includes('notificationConsents?: NotificationConsent')) throw new Error('Consentimento de notificações não está tipado.');
-if (!db.includes("freePlanName: 'WhatsApp SaaS — Gratuito'")) throw new Error('Plano gratuito SaaS não possui padrão persistente.');
-if (!db.includes('ownNumberMonthlyPrice: 89.90')) throw new Error('Preço padrão do número próprio não encontrado.');
+const plans = read('src/plans.ts');
+if (!plans.includes("freePlanName: 'WhatsApp da Plataforma'")) throw new Error('WhatsApp da plataforma sem padrão canônico.');
+if (!plans.includes('ownNumberMonthlyPrice: 89.90')) throw new Error('Preço padrão do número próprio não encontrado.');
 if (!api.includes("/billing/asaas/notification-module/free")) throw new Error('Rota gratuita do módulo não encontrada.');
 if (!api.includes("/billing/asaas/notification-module/subscribe")) throw new Error('Rota de assinatura do módulo não encontrada.');
 if (!api.includes("/billing/asaas/notification-module/cancel")) throw new Error('Cancelamento do módulo não encontrado.');
@@ -30,13 +31,13 @@ if (!api.includes("tenant.notificationBillingStatus !== 'ACTIVE'")) throw new Er
 if (!api.includes("'asaas-access-token'")) throw new Error('Webhook não valida o header Asaas.');
 if (api.includes('asaasApiKey=')) throw new Error('API Key não pode ser transportada em query string.');
 if (!modal.includes('Contratar número próprio')) throw new Error('Modal não oferece contratação do número próprio.');
-if (!modal.includes('Plano gratuito selecionado')) throw new Error('Modal não oferece ativação do plano gratuito.');
+if (!modal.includes('WhatsApp da plataforma selecionado')) throw new Error('Modal não oferece o WhatsApp da plataforma incluído.');
 if (!modal.includes('api.createNotificationModuleSubscription')) throw new Error('Modal não está ligada ao fluxo Asaas do módulo.');
 if (!modal.includes('handleCancelOwnNumber')) throw new Error('Modal não oferece cancelamento do módulo.');
 if (!read('src/components/common/NotificationConsentPanel.tsx').includes('consentimento explícito')) throw new Error('Painel de consentimento WhatsApp não foi criado.');
 if (!home.includes('Planos comerciais')) throw new Error('Home não publica os planos de venda.');
-if (!home.includes('WhatsApp SaaS — Gratuito')) throw new Error('Home não publica o plano gratuito de notificações.');
-if (!home.includes('Cobrança recorrente pelo Asaas')) throw new Error('Home não informa o vínculo do número próprio ao Asaas.');
+if (!home.includes('Incluído na mensalidade')) throw new Error('Home não publica o WhatsApp incluído na mensalidade.');
+if (home.includes('Cobrança recorrente pelo Asaas')) throw new Error('Home promete cobrança Asaas ativa.');
 if (!saasPanel.includes('Módulo adicional de notificações')) throw new Error('Painel SaaS não edita o catálogo do módulo.');
 if (!pkg.scripts.test.includes('tests/run-invariants.cjs')) throw new Error('Invariante não foi incluída na suíte (descoberta automática).');
 

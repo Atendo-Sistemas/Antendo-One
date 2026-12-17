@@ -217,9 +217,9 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
     try {
       const result = await api.selectFreeNotificationModule(selectedTenantId);
       setModuleStatus(result);
-      setModuleMessage('Plano gratuito selecionado. As notificações usarão o telefone SaaS.');
+      setModuleMessage('WhatsApp da plataforma selecionado, incluído na mensalidade. As notificações usarão o número oficial da plataforma.');
     } catch (err: any) {
-      setModuleMessage(err.message || 'Não foi possível selecionar o plano gratuito.');
+      setModuleMessage(err.message || 'Não foi possível selecionar o WhatsApp da plataforma.');
     } finally {
       setModuleBusy(false);
     }
@@ -241,13 +241,13 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
   };
 
   const handleCancelOwnNumber = async () => {
-    if (!selectedTenantId || !await confirmDialog('Cancelar o módulo de número próprio e retornar ao telefone SaaS? Cobranças futuras serão interrompidas no Asaas.')) return;
+    if (!selectedTenantId || !await confirmDialog('Cancelar o módulo avulso de número próprio e retornar ao WhatsApp da plataforma, incluído na mensalidade?')) return;
     setModuleBusy(true);
     setModuleMessage('Cancelando o módulo no Asaas...');
     try {
       const result = await api.cancelNotificationModule(selectedTenantId);
       setModuleStatus(prev => prev ? { ...prev, plan: 'SAAS_FREE', billingStatus: result.billingStatus || 'CANCELED', subscriptionId: undefined, nextDueDate: undefined, canUseOwnNumber: false } : prev);
-      setModuleMessage('Módulo cancelado. As notificações voltarão a usar o telefone SaaS após salvar a configuração do canal.');
+      setModuleMessage('Módulo cancelado. As notificações voltarão a usar o WhatsApp da plataforma após salvar a configuração do canal.');
     } catch (err: any) {
       setModuleMessage(err.message || 'Não foi possível cancelar o módulo.');
     } finally {
@@ -393,7 +393,7 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className={`rounded-lg border p-3 ${moduleStatus.plan === 'SAAS_FREE' ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30' : 'border-slate-200 bg-white/70 dark:bg-slate-900/40'}`}>
                       <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{moduleStatus.config.freePlanName}</p><p className="mt-1 text-[11px] text-slate-500">{moduleStatus.config.freePlanDescription}</p>
-                      <button type="button" onClick={() => void handleSelectFreeModule()} disabled={moduleBusy || moduleStatus.plan === 'SAAS_FREE'} className="mt-3 rounded-lg border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-700 disabled:opacity-50">{moduleStatus.plan === 'SAAS_FREE' ? 'Plano atual' : 'Usar telefone SaaS'}</button>
+                      <button type="button" onClick={() => void handleSelectFreeModule()} disabled={moduleBusy || moduleStatus.plan === 'SAAS_FREE'} className="mt-3 rounded-lg border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-700 disabled:opacity-50">{moduleStatus.plan === 'SAAS_FREE' ? 'Plano atual' : 'Usar WhatsApp da plataforma'}</button>
                     </div>
                     <div className={`rounded-lg border p-3 ${moduleStatus.plan === 'OWN_NUMBER' ? 'border-indigo-300 bg-indigo-50 dark:bg-indigo-950/30' : 'border-slate-200 bg-white/70 dark:bg-slate-900/40'}`}>
                       <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{moduleStatus.config.ownNumberPlanName}</p><p className="mt-1 text-[11px] text-slate-500">R$ {Number(moduleStatus.config.ownNumberMonthlyPrice).toFixed(2).replace('.', ',')}/mês · {moduleStatus.config.ownNumberPlanDescription}</p>

@@ -48,13 +48,15 @@ type SaaSConfigPanelProps = { onOpenContentManagement?: () => void };
 
 const DEFAULT_NOTIFICATION_MODULE: NonNullable<SaaSGlobalConfig['notificationModule']> = {
   enabled: true,
-  freePlanName: 'WhatsApp SaaS — Gratuito',
-  freePlanDescription: 'Notificações usando o telefone oficial da plataforma.',
+  freePlanName: 'WhatsApp da Plataforma',
+  freePlanDescription: 'Notificações pelo número oficial da plataforma, incluídas na mensalidade, sem custo adicional.',
   ownNumberPlanName: 'WhatsApp Próprio da Empresa',
-  ownNumberPlanDescription: 'Notificações usando o número e canal WhatsApp da empresa.',
+  ownNumberPlanDescription: 'Notificações usando o número e canal WhatsApp da empresa. Incluído nos planos Profissional e Empresarial.',
   ownNumberMonthlyPrice: 89.90,
   assistedActivationPrice: 149.90,
-  extraNumberMonthlyPrice: 29.90
+  extraNumberMonthlyPrice: 29.90,
+  includedMessagesMonthly: 1000,
+  extraMessagePrice: 0.10
 };
 
 const DEFAULT_EMAIL_CONFIG: EmailConfig = {
@@ -143,13 +145,13 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
           systemBackground: 'minimal',
           homeBadgeText: 'Gestão completa para sua operação de transporte',
           homeTitle: 'Gestão e Publicação de Fretes em',
-          homeTitleAccent: 'Tempo Real',
+          homeTitleAccent: 'um só lugar',
           homeSubtitle: 'O Atendo One conecta transportadoras, equipes e motoristas com segurança. Publique fretes, controle sua frota, execute checklists eletrônicos e acompanhe toda a operaç...'
         };
       } else {
         if (!saasData.layout.homeBadgeText) saasData.layout.homeBadgeText = 'Gestão completa para sua operação de transporte';
         if (!saasData.layout.homeTitle) saasData.layout.homeTitle = 'Gestão e Publicação de Fretes em';
-        if (!saasData.layout.homeTitleAccent) saasData.layout.homeTitleAccent = 'Tempo Real';
+        if (!saasData.layout.homeTitleAccent) saasData.layout.homeTitleAccent = 'um só lugar';
         if (!saasData.layout.homeSubtitle) saasData.layout.homeSubtitle = 'O Atendo One conecta transportadoras, equipes e motoristas com segurança. Publique fretes, controle sua frota, execute checklists...';
       }
 
@@ -640,18 +642,20 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h4 className="text-sm font-black text-indigo-900 dark:text-indigo-200">Módulo adicional de notificações</h4>
-                    <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300/80 mt-1">Plano gratuito usa o telefone SaaS. O plano pago libera o número WhatsApp próprio da empresa e será cobrado pelo Asaas.</p>
+                    <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300/80 mt-1">WhatsApp da plataforma está incluído na mensalidade. O número próprio está incluído nos planos Profissional e Empresarial ou como módulo avulso.</p>
                   </div>
                   <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-indigo-800 dark:text-indigo-200"><input type="checkbox" checked={config.notificationModule?.enabled ?? true} onChange={e => updateNotificationModuleField('enabled', e.target.checked)} /> Ativo</label>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <label className="block font-bold text-slate-600 dark:text-slate-300">Nome do plano gratuito<input type="text" value={config.notificationModule?.freePlanName || DEFAULT_NOTIFICATION_MODULE.freePlanName} onChange={e => updateNotificationModuleField('freePlanName', e.target.value)} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Nome do WhatsApp da plataforma<input type="text" value={config.notificationModule?.freePlanName || DEFAULT_NOTIFICATION_MODULE.freePlanName} onChange={e => updateNotificationModuleField('freePlanName', e.target.value)} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Nome do plano de número próprio<input type="text" value={config.notificationModule?.ownNumberPlanName || DEFAULT_NOTIFICATION_MODULE.ownNumberPlanName} onChange={e => updateNotificationModuleField('ownNumberPlanName', e.target.value)} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Valor mensal do número próprio (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.ownNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.ownNumberMonthlyPrice} onChange={e => updateNotificationModuleField('ownNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Ativação assistida (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.assistedActivationPrice ?? DEFAULT_NOTIFICATION_MODULE.assistedActivationPrice} onChange={e => updateNotificationModuleField('assistedActivationPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Número adicional (R$/mês)<input type="number" min="0" step="0.01" value={config.notificationModule?.extraNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.extraNumberMonthlyPrice} onChange={e => updateNotificationModuleField('extraNumberMonthlyPrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2"  inputMode="decimal" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Franquia de mensagens/mês (módulo avulso)<input type="number" min="0" step="1" value={config.notificationModule?.includedMessagesMonthly ?? DEFAULT_NOTIFICATION_MODULE.includedMessagesMonthly} onChange={e => updateNotificationModuleField('includedMessagesMonthly', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" inputMode="numeric" /></label>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300">Excedente por mensagem (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.extraMessagePrice ?? DEFAULT_NOTIFICATION_MODULE.extraMessagePrice} onChange={e => updateNotificationModuleField('extraMessagePrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" inputMode="decimal" /></label>
                 </div>
-                <p className="text-[10px] text-indigo-800/80 dark:text-indigo-300/80">Preço inicial sugerido: número SaaS sem mensalidade adicional; número próprio R$ 89,90/mês; ativação assistida R$ 149,90 uma vez; número extra R$ 29,90/mês. Todos os valores ficam editáveis aqui.</p>
+                <p className="text-[10px] text-indigo-800/80 dark:text-indigo-300/80">Tabela 2026-12-17: WhatsApp da plataforma incluído na mensalidade; número próprio incluído no Profissional/Empresarial ou R$ 89,90/mês avulso, ativação assistida R$ 149,90 uma vez, número extra R$ 29,90/mês, franquia de 1.000 mensagens/mês e excedente editável. Valores editáveis aqui valem para novas contratações.</p>
               </div>
 
               <div className="space-y-5">
@@ -1591,12 +1595,12 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
               >
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">Módulo adicional de notificações</h3>
-                  <p className="text-[11px] text-slate-500">Cadastre o catálogo comercial e a precificação do plano gratuito e do número próprio integrado ao Asaas.</p>
+                  <p className="text-[11px] text-slate-500">Catálogo comercial: WhatsApp da plataforma incluído na mensalidade; número próprio incluído no Profissional/Empresarial ou como módulo avulso.</p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
                   <div>
-                    <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Nome do plano gratuito</label>
+                    <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Nome do WhatsApp da plataforma</label>
                     <input
                       type="text"
                       value={config.notificationModule?.freePlanName || ''}
@@ -1614,7 +1618,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Descrição do plano gratuito</label>
+                    <label className="mb-1 block font-bold text-slate-700 dark:text-slate-300">Descrição do WhatsApp da plataforma</label>
                     <textarea
                       value={config.notificationModule?.freePlanDescription || ''}
                       onChange={e => updateNotificationModuleField('freePlanDescription', e.target.value)}
