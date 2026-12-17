@@ -611,12 +611,22 @@ class DatabaseStore {
         ? { ...this.saasGlobalConfig.asaasConfig, apiKey: '', webhookToken: '' }
         : this.saasGlobalConfig.asaasConfig
     };
+    // Histórico GPS entra no snapshot com a mesma retenção da poda
+    // operacional (GPS_RETENTION_DAYS, padrão 30 dias) e teto global de
+    // 20.000 pontos mais recentes, para o JSONB não crescer sem limite.
+    // Snapshots antigos sem o campo hidratam como lista vazia.
+    const gpsRetentionDays = Math.max(1, Number(process.env.GPS_RETENTION_DAYS || 30));
+    const gpsCutoff = Date.now() - gpsRetentionDays * 86400000;
+    const persistedFreightLocations = this.freightLocations
+      .filter(item => Date.parse((item as any).recordedAt || '') >= gpsCutoff)
+      .slice(0, 20000);
     return {
       tenants: this.tenants,
       users: this.users,
       drivers: this.drivers,
       vehicles: this.vehicles,
       freights: this.freights,
+      freightLocations: persistedFreightLocations,
       tripExpenses: this.tripExpenses,
       notifications: this.notifications,
       notificationDeliveries: this.notificationDeliveries,

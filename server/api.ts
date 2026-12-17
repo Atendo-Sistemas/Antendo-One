@@ -443,6 +443,9 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
         };
         const foundUser = db.users.find(u => u.id === decoded.userId);
         if (foundUser) {
+          if (foundUser.status === 'BLOQUEADO' && decoded.support !== true && path !== '/auth/logout') {
+            return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
+          }
           if (decoded.support !== true && (!foundUser.activeSessionId || decoded.sid !== foundUser.activeSessionId || !foundUser.activeSessionExpiresAt || Date.parse(foundUser.activeSessionExpiresAt) <= Date.now())) {
             return res.status(401).json({ error: 'Sessão substituída, expirada ou revogada. Faça login novamente.' });
           }
@@ -504,6 +507,30 @@ function sanitizeDriver(driver?: Driver | null): any {
   if (!driver) return driver;
   const { bankName, bankAgency, bankAccount, pixKeyType, pixKey, notes, currentLocation, registrationPendingVerification, directoryConsentPending, ...safeDriver } = driver as any;
   return safeDriver;
+}
+
+// Sem vínculo aprovado com a empresa consultante, o lookup global só confirma
+// a existência do cadastro: documentos e contato vão mascarados.
+function sanitizeDriverLookupMasked(driver: Driver): any {
+  const maskTail = (value: string) => value ? `***${String(value).replace(/\D/g, '').slice(-2)}` : '';
+  return {
+    id: driver.id,
+    name: driver.name,
+    phone: maskTail(driver.phone),
+    email: '',
+    cpf: maskTail(driver.cpf),
+    rg: '',
+    birthDate: '',
+    address: '',
+    zipCode: '',
+    cnh: maskTail(driver.cnh),
+    cnhCategory: driver.cnhCategory,
+    cnhExpiresAt: '',
+    city: driver.city,
+    state: driver.state,
+    status: driver.status,
+    masked: true
+  };
 }
 
 function sanitizeDriverLookup(driver: Driver): any {
@@ -698,9 +725,9 @@ const notificationConsentFor = (user: User) => ({
 const addIgnoredNotificationDelivery = (eventKey: string, tenantId: string | null, userId: string, channel: 'email' | 'whatsapp', subject: string) => {
   db.addNotificationDelivery({ eventKey, tenantId, userId, channel, status: 'IGNORADO', subject, attempts: 0, errorMessage: 'Sem consentimento do destinatário para este canal.' });
 };
-async function sendConfiguredEmail(user: User, subject: string, body: string, tenantId?: string | null): Promise<void> {
+async function sendConfiguredEmail(user: User, subject: string, body: string, tenantId?: string | null): Promise<'SENT' | 'NOT_CONFIGURED'> {
   const config: any = (tenantId && db.tenantEmailConfigs.get(tenantId)) || (user.tenantId && db.tenantEmailConfigs.get(user.tenantId)) || db.saasGlobalConfig.emailConfig;
-  if (!user.email || !config?.isActive || !config.host || !config.user || !config.password) return;
+  if (!user.email || !config?.isActive || !config.host || !config.user || !config.password) return 'NOT_CONFIGURED';
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: Number(config.port || 587),
@@ -714,6 +741,7 @@ async function sendConfiguredEmail(user: User, subject: string, body: string, te
     text: body,
     html: `<div style="font-family:Arial,sans-serif;white-space:pre-line">${escapeEmailHtml(body)}</div>`
   });
+  return 'SENT';
 }
 export async function dispatchConfiguredNotification(eventKey: string, recipients: User[], values: Record<string, any>): Promise<void> {
   const sourceTenantId = typeof values.tenantId === 'string' && values.tenantId.trim() ? values.tenantId.trim() : null;
@@ -748,8 +776,12 @@ export async function dispatchConfiguredNotification(eventKey: string, recipient
     if (template.channels?.email && notificationConsentFor(user).email) {
       const delivery = db.addNotificationDelivery({ eventKey, tenantId, userId: user.id, channel: 'email', status: 'PENDENTE', subject: title, attempts: 0 });
       try {
-        await sendConfiguredEmail(user, title, inAppMessage, tenantId);
-        db.updateNotificationDelivery(delivery.id, { status: 'ENVIADO', attempts: 1, sentAt: new Date().toISOString() });
+        const emailOutcome = await sendConfiguredEmail(user, title, inAppMessage, tenantId);
+        if (emailOutcome === 'SENT') {
+          db.updateNotificationDelivery(delivery.id, { status: 'ENVIADO', attempts: 1, sentAt: new Date().toISOString() });
+        } else {
+          db.updateNotificationDelivery(delivery.id, { status: 'IGNORADO', attempts: 0, errorMessage: 'SMTP não configurado ou inativo para esta empresa.' });
+        }
       } catch (error: any) {
         db.updateNotificationDelivery(delivery.id, { status: 'FALHOU', attempts: 1, errorMessage: 'Falha no envio de e-mail.' });
         db.addErrorLog({ service: 'smtp', route: 'notification-dispatch', method: 'SMTP', event: 'EMAIL_NOTIFICATION_FAILED', message: 'Falha no envio de notificação por e-mail.', tenantId: user.tenantId || undefined, userId: user.id });
@@ -789,7 +821,10 @@ export async function dispatchConfiguredNotification(eventKey: string, recipient
 apiRouter.post('/webhooks/asaas', async (req: AuthenticatedRequest, res: Response) => {
   const configuredToken = db.saasGlobalConfig.asaasConfig?.webhookToken || '';
   const receivedToken = String(req.header('asaas-access-token') || '');
-  if (!configuredToken || receivedToken !== configuredToken) return res.status(401).json({ error: 'Webhook Asaas não autorizado' });
+  const configuredTokenBuffer = Buffer.from(String(configuredToken), 'utf8');
+  const receivedTokenBuffer = Buffer.from(receivedToken, 'utf8');
+  const tokenMatches = configuredTokenBuffer.length > 0 && configuredTokenBuffer.length === receivedTokenBuffer.length && timingSafeEqual(configuredTokenBuffer, receivedTokenBuffer);
+  if (!tokenMatches) return res.status(401).json({ error: 'Webhook Asaas não autorizado' });
   const eventId = String(req.body?.id || '');
   const event = String(req.body?.event || '');
   const payment = req.body?.payment || {};
@@ -2524,6 +2559,10 @@ apiRouter.post('/auth/login', async (req: AuthenticatedRequest, res: Response) =
   if (targetUser.status === 'PENDENTE') {
     return res.status(403).json({ error: 'Seu cadastro foi realizado com sucesso, mas ainda não foi liberado. Aguarde a aprovação do Super Administrador.' });
   }
+  if (targetUser.status === 'BLOQUEADO') {
+    auditAuthFailure(req, 'LOGIN_FAILED', email, 'Tentativa de login de usuário bloqueado.');
+    return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
+  }
 
   // Password login is allowed only for accounts with a bcrypt hash.
   // Accounts without a password must use the protected WhatsApp OTP flow.
@@ -2706,6 +2745,9 @@ apiRouter.post('/auth/request-otp', async (req: AuthenticatedRequest, res: Respo
   if (targetUser.status === 'PENDENTE') {
     return res.status(403).json({ error: 'Cadastro pendente de aprovação pelo Super Administrador.' });
   }
+  if (targetUser.status === 'BLOQUEADO') {
+    return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
+  }
 
   const lastSentAt = otpLastSentAt.get(cleanPhone);
   if (lastSentAt && Date.now() - lastSentAt < OTP_RESEND_COOLDOWN_MS) {
@@ -2792,6 +2834,11 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
   if (!targetUser) {
     auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, 'Tentativa OTP para telefone não cadastrado.');
     return res.status(404).json({ error: 'Usuário não encontrado para este telefone.' });
+  }
+
+  if (targetUser.status === 'BLOQUEADO') {
+    auditAuthFailure(req, 'OTP_VERIFY_FAILED', `user:${targetUser.id}`, 'Tentativa OTP de usuário bloqueado.');
+    return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
   }
 
   const cleanUserPhone = normalizePhoneForLookup(targetUser.phone);
@@ -4083,7 +4130,7 @@ apiRouter.get('/drivers', (req: AuthenticatedRequest, res: Response) => {
 });
 
 apiRouter.get('/drivers/lookup', (req: AuthenticatedRequest, res: Response) => {
-  if (!req.user || (req.user.role !== 'SUPER_ADMIN' && !req.user.tenantId)) return res.status(403).json({ error: 'Empresa não identificada.' });
+  if (!req.user || !canManageTenantDirectory(req.user) || isTestOrDemoUser(req.user) || (req.user.role !== 'SUPER_ADMIN' && !req.user.tenantId)) return res.status(403).json({ error: 'Somente administradores reais podem consultar o cadastro global de motoristas.' });
   const phone = normalizePhoneForLookup(String(req.query.phone || ''));
   const cnh = normalizePublicIdentity(String(req.query.cnh || ''));
   if (!phone && !cnh) return res.status(400).json({ error: 'Informe telefone ou número de CNH.' });
@@ -4091,7 +4138,8 @@ apiRouter.get('/drivers/lookup', (req: AuthenticatedRequest, res: Response) => {
   if (!driver) return res.status(404).json({ error: 'Nenhum motorista encontrado com os dados informados.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : req.user.tenantId!;
   const link = tenantId ? db.driverCompanyLinks.find(item => item.driverId === driver.id && item.tenantId === tenantId && item.scope === 'EMPRESA') : undefined;
-  return res.json({ driver: sanitizeDriverLookup(driver), companyLink: link || null });
+  const fullAccess = req.user.role === 'SUPER_ADMIN' || link?.status === 'APROVADO';
+  return res.json({ driver: fullAccess ? sanitizeDriverLookup(driver) : sanitizeDriverLookupMasked(driver), companyLink: link || null });
 });
 
 apiRouter.get('/drivers/directory', (req: AuthenticatedRequest, res: Response) => {
@@ -4138,7 +4186,8 @@ apiRouter.post('/drivers/:id/company-link', async (req: AuthenticatedRequest, re
     ? db.upsertDriverCompanyLink({ driverId: driver.id, tenantId, status: 'PENDENTE', scope: 'EMPRESA', source: existing.source, approvedAt: undefined, approvedByUserId: undefined, rejectedAt: undefined, rejectionReason: undefined })
     : existing || db.upsertDriverCompanyLink({ driverId: driver.id, tenantId, status: 'PENDENTE', scope: 'EMPRESA', source: 'COMPANY_ADMIN_REGISTRATION' });
   await db.persistNow();
-  return res.status(existing && existing.status !== 'REMOVIDO' ? 200 : 201).json({ driver: sanitizeDriverLookup(driver), companyLink: link });
+  const fullAccess = req.user.role === 'SUPER_ADMIN' || link.status === 'APROVADO';
+  return res.status(existing && existing.status !== 'REMOVIDO' ? 200 : 201).json({ driver: fullAccess ? sanitizeDriverLookup(driver) : sanitizeDriverLookupMasked(driver), companyLink: link });
 });
 
 apiRouter.get('/drivers/:id/company-profile', (req: AuthenticatedRequest, res: Response) => {
@@ -5943,6 +5992,7 @@ apiRouter.post('/integrations/whatsapp/test', async (req: AuthenticatedRequest, 
 
 // 6. Send Freight / Checklist WhatsApp Notification using the requesting company's channel
 apiRouter.post('/integrations/whatsapp/notify', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user || !DIRECTORY_ADMIN_ROLES.includes(req.user.role) || isTestOrDemoUser(req.user)) return res.status(403).json({ error: 'Somente administradores reais podem disparar mensagens WhatsApp.' });
   const { phone, message, freightCode, templateType, externalKey, mediaUrl, useButtonApi, buttons, tenantId: requestedTenantId } = req.body || {};
   const tenantId = getOperationalWhatsAppTenantId(req, requestedTenantId);
   if (tenantId === null) return res.status(403).json({ error: 'Empresa WhatsApp inválida para este usuário.' });
@@ -5979,8 +6029,7 @@ apiRouter.post('/integrations/whatsapp/notify', async (req: AuthenticatedRequest
     recipient: cleanPhone,
     status: result.success ? 'ENVIADO' : 'ERRO',
     sentAt: new Date().toISOString(),
-    details: result.message,
-    gatewayResponse: result.data || result.rawResponse
+    details: result.message
   });
 });
 
@@ -7131,6 +7180,7 @@ apiRouter.get('/database/schema', (req: AuthenticatedRequest, res: Response) => 
 
 // Generate dynamic SSH installer script
 apiRouter.get('/installation/ssh-script', (req: AuthenticatedRequest, res: Response) => {
+  if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Acesso restrito ao Super Administrador.' });
   const installScriptPath = path.join(process.cwd(), 'install.sh');
 
   if (fs.existsSync(installScriptPath)) {
@@ -7144,6 +7194,7 @@ apiRouter.get('/installation/ssh-script', (req: AuthenticatedRequest, res: Respo
 
 // Generate Portainer stack docker-compose YAML
 apiRouter.get('/installation/portainer-stack', (req: AuthenticatedRequest, res: Response) => {
+  if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Acesso restrito ao Super Administrador.' });
   const portainerPath = path.join(process.cwd(), 'docker-compose.portainer.yml');
 
   if (fs.existsSync(portainerPath)) {
@@ -7611,9 +7662,10 @@ apiRouter.get('/clients/cnpj/:cnpj/lookup', async (req: AuthenticatedRequest, re
   const targetTenantId = req.user?.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : String(req.user?.tenantId || '');
   if (req.user?.role === 'SUPER_ADMIN' && targetTenantId && !db.tenants.some(tenant => tenant.id === targetTenantId)) return res.status(400).json({ error: 'Empresa inválida.' });
 
-  // O banco é sempre a primeira fonte. Isso evita consultas externas repetidas
-  // quando outra empresa já cadastrou o mesmo CNPJ anteriormente.
-  const stored = db.clients.find(client => client.cnpj === cnpj && client.status !== 'ARQUIVADO');
+  // O banco é a primeira fonte somente para clientes da própria empresa:
+  // dados cadastrados por outra empresa (contato/endereço editados) não vazam.
+  // Sem cliente próprio, a consulta cai para a fonte pública (cache/externa).
+  const stored = db.clients.find(client => client.cnpj === cnpj && client.status !== 'ARQUIVADO' && (targetTenantId ? client.tenantId === targetTenantId : req.user?.role === 'SUPER_ADMIN'));
   if (stored) {
     return res.json({
       cnpj,
