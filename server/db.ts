@@ -733,6 +733,9 @@ class DatabaseStore {
         this.saasGlobalConfig = {
           ...runtime,
           ...persisted,
+          // O marcador precisa vir do snapshot: sem ele, a migração de
+          // preços roda; o default em runtime já traz a versão atual.
+          pricingVersion: persisted.pricingVersion,
           notificationTemplates: mergedNotificationTemplates,
           databaseConfig: persisted.databaseConfig
             ? { ...runtime.databaseConfig, ...persisted.databaseConfig, password: runtime.databaseConfig?.password || '' }
