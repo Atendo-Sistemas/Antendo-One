@@ -4,7 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const vite = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
-assert.match(app, /import React, \{ lazy, Suspense, useState, useEffect \}/);
+assert.match(app, /import React, \{ lazy, Suspense, useState, useEffect(, useRef)? \}/);
 assert.match(app, /<Suspense fallback=/);
 assert.match(app, /import\('\.\/components\/superadmin\/SaaSConfigPanel'\)/);
 assert.match(app, /import\('\.\/components\/expenses\/ExpenseManager'\)/);

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, clientApi } from '../../services/api';
 import { Driver, DriverCompanyLink } from '../../types';
-import { Camera, MapPin, Search, ShieldAlert, Truck, UploadCloud, X, Send, Lock, RotateCcw } from 'lucide-react';
+import { Camera, CheckCircle2, MapPin, Search, ShieldAlert, Truck, UploadCloud, X, Send, Lock, RotateCcw } from 'lucide-react';
 import { AddressAutocomplete } from '../common/AddressAutocomplete';
 import { useAuth } from '../../context/AuthContext';
 
@@ -34,6 +34,7 @@ export const DriverManager: React.FC = () => {
   
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [lookupResult, setLookupResult] = useState<any | null>(null);
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupCnh, setLookupCnh] = useState('');
@@ -48,20 +49,22 @@ export const DriverManager: React.FC = () => {
     }
     setSaving(true);
     setError('');
+    setSuccess('');
     try {
       const result = await api.lookupDriver(phoneValue, cnhValue);
       setLookupResult(result.driver);
       setModal(null);
       if (isSuperAdmin) {
-        setError('Cadastro global encontrado. Selecione “Vincular empresa” na lista para associá-lo a uma empresa.');
+        setSuccess('Cadastro global encontrado. Selecione “Vincular empresa” na lista para associá-lo a uma empresa.');
       } else if (result.companyLink?.status === 'APROVADO') {
-        setError('Este motorista já está aprovado nesta empresa.');
+        setSuccess('Este motorista já está aprovado nesta empresa.');
       } else {
         await api.linkDriverToCompany(result.driver.id);
         await load();
-        setError('Motorista encontrado e vínculo pendente criado para esta empresa.');
+        setSuccess('Motorista encontrado e vínculo pendente criado para esta empresa.');
       }
     } catch (e: any) {
+      setSuccess('');
       setError(e.message || 'Não foi possível consultar o motorista.');
     } finally {
       setSaving(false);
@@ -244,12 +247,13 @@ export const DriverManager: React.FC = () => {
         <button type="button" onClick={handleCreate} disabled={saving} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
           Incluir motorista
         </button>
-        <button type="button" onClick={() => { setLookupPhone(''); setLookupCnh(''); setError(''); setModal('lookup'); }} disabled={saving} className="rounded-xl border border-emerald-300 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 cursor-pointer">
+        <button type="button" onClick={() => { setLookupPhone(''); setLookupCnh(''); setError(''); setSuccess(''); setModal('lookup'); }} disabled={saving} className="rounded-xl border border-emerald-300 px-4 py-2.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 cursor-pointer">
           Consultar por telefone/CNH
         </button>
       </div>
 
-      {error && <div className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-4 text-sm text-red-700 dark:text-red-300 shadow-sm flex items-start gap-2"><ShieldAlert className="w-5 h-5 shrink-0" /> {error}</div>}
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-4 text-sm text-red-700 dark:text-red-300 shadow-sm flex items-start gap-2"><ShieldAlert className="w-5 h-5 shrink-0" /> {error}</div>}
+      {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/30 dark:bg-emerald-950/20 p-4 text-sm text-emerald-700 dark:text-emerald-300 shadow-sm flex items-start gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" /> {success}</div>}
       {lookupResult && <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900/30 dark:bg-blue-950/20 p-4 text-sm text-blue-900 dark:text-blue-100 shadow-sm"><div className="font-bold">Cadastro global encontrado</div><div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><span>Nome: <strong>{lookupResult.name}</strong></span><span>Telefone: <strong>{lookupResult.phone || '--'}</strong></span><span>CPF: <strong>{lookupResult.cpf || '--'}</strong></span><span>CNH: <strong>{lookupResult.cnh || '--'}</strong></span><span>E-mail: <strong>{lookupResult.email || '--'}</strong></span><span>Endereço: <strong>{lookupResult.address || '--'}</strong></span><span>Cidade/UF: <strong>{lookupResult.city || '--'}/{lookupResult.state || '--'}</strong></span><span>Validade CNH: <strong>{lookupResult.cnhExpiresAt || '--'}</strong></span></div><div className="mt-2 text-[11px] text-blue-700 dark:text-blue-300">Esses são dados cadastrais globais. Anotações e arquivos permanecem exclusivos desta empresa.</div></div>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Freight, FreightStatus, VehicleType } from '../../types';
-import { api } from '../../services/api';
+import { api, userFacingError } from '../../services/api';
 import { StatusBadge, VehicleBadge } from '../common/Badge';
 import { FreightFormModal } from '../freight/FreightFormModal';
 import { FreightDetailModal } from '../freight/FreightDetailModal';
@@ -33,6 +33,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
   const canManageFreight = !isDemo && canApproveFreight;
   const [freights, setFreights] = useState<Freight[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -50,8 +51,10 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
       setLoading(true);
       const data = await api.getFreights();
       setFreights(data);
+      setLoadError('');
     } catch (err) {
       console.error('Erro ao carregar fretes:', err);
+      setLoadError(userFacingError(err, 'Não foi possível carregar os fretes.'));
     } finally {
       setLoading(false);
     }
@@ -116,6 +119,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
             onClick={fetchFreights}
             className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             title="Atualizar lista"
+            aria-label="Atualizar lista de fretes"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -236,6 +240,13 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
         </div>
       </div>
 
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300">
+          <span>Não foi possível carregar os fretes. {loadError}</span>
+          <button type="button" onClick={() => void fetchFreights()} disabled={loading} className="min-h-11 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer">{loading ? 'Carregando...' : 'Tentar de novo'}</button>
+        </div>
+      )}
+
       {/* Main Freights Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -256,7 +267,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
               {filteredFreights.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400">
-                    {totalFreights === 0 ? <div className="space-y-3"><p>Nenhum frete cadastrado. Você pode incluir motoristas sem publicar fretes.</p>{onOpenDriverRegistration && <button type="button" onClick={onOpenDriverRegistration} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700">Cadastrar motorista</button>}</div> : 'Nenhum frete encontrado com os filtros selecionados.'}
+                    {loadError && totalFreights === 0 ? 'Os fretes não puderam ser carregados. Use o botão “Tentar de novo” acima.' : totalFreights === 0 ? <div className="space-y-3"><p>Nenhum frete cadastrado. Você pode incluir motoristas sem publicar fretes.</p>{onOpenDriverRegistration && <button type="button" onClick={onOpenDriverRegistration} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700">Cadastrar motorista</button>}</div> : 'Nenhum frete encontrado com os filtros selecionados.'}
                   </td>
                 </tr>
               ) : (
@@ -327,6 +338,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
                             onClick={() => setEditingFreight(freight)}
                             className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer"
                             title="Editar frete"
+                            aria-label={`Editar frete ${freight.code}`}
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -335,6 +347,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
                           onClick={() => handleDeleteFreight(freight.id, freight.code)}
                           className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 transition-colors cursor-pointer"
                           title="Excluir frete"
+                          aria-label={`Excluir frete ${freight.code}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>}

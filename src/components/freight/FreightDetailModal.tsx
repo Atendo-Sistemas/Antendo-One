@@ -107,7 +107,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
       onDeleteSuccess?.(currentFreight.id);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Não foi possível cancelar o frete.');
+      setError(err?.message || 'Não foi possível excluir o frete.');
     } finally {
       setPendingAction(null);
     }
@@ -172,7 +172,8 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              aria-label="Fechar"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -372,7 +373,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                   className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
                 >
                   {pendingAction === 'delete' ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                  Cancelar frete
+                  Excluir frete
                 </button>
               )}
             </div>

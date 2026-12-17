@@ -13,6 +13,8 @@ export const ClientManager: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState('');
 
   const refresh = async (term = search) => { 
     setLoading(true); 
@@ -52,15 +54,20 @@ export const ClientManager: React.FC = () => {
     finally { setLookupLoading(false); } 
   };
   
-  const save = async () => { 
-    try { 
-      setError(''); 
-      const item = selected ? await clientApi.update(selected.id, draft) : await clientApi.create(draft); 
-      setSelected(item); 
-      setDraft(item); 
-      await refresh(); 
-    } 
-    catch (e: any) { setError(userFacingError(e, 'Não foi possível concluir esta operação.')); } 
+  const save = async () => {
+    if (saving) return;
+    try {
+      setSaving(true);
+      setError('');
+      setSuccess('');
+      const item = selected ? await clientApi.update(selected.id, draft) : await clientApi.create(draft);
+      setSelected(item);
+      setDraft(item);
+      await refresh();
+      setSuccess('Cliente salvo com sucesso.');
+    }
+    catch (e: any) { setError(userFacingError(e, 'Não foi possível concluir esta operação.')); }
+    finally { setSaving(false); }
   };
   
   const archive = async () => { 
@@ -87,10 +94,11 @@ export const ClientManager: React.FC = () => {
           <p className="text-xs font-black uppercase tracking-widest text-indigo-600">Cadastro de Clientes</p>
           <h1 className="text-2xl font-black">Clientes e empresas</h1>
         </div>
-        <button onClick={() => { setSelected(null); setDraft(empty); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Novo cliente</button>
+        <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Novo cliente</button>
       </div>
       
-      {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300">{error}</div>}
+      {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-300">{success}</div>}
       
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <div className="space-y-2">
@@ -100,8 +108,28 @@ export const ClientManager: React.FC = () => {
           </div>
           {loading ? (
             <p>Carregando...</p>
+          ) : items.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-3">
+              {error ? (
+                <>
+                  <p className="text-sm text-slate-500">Os clientes não puderam ser carregados.</p>
+                  <button onClick={() => void refresh()} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Tentar de novo</button>
+                </>
+              ) : search.trim() ? (
+                <>
+                  <p className="text-sm text-slate-500">Nenhum cliente encontrado para esta busca.</p>
+                  <button onClick={() => { setSearch(''); void refresh(''); }} className="min-h-11 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">Limpar busca</button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Nenhum cliente cadastrado ainda.</p>
+                  <p className="text-xs text-slate-500">Cadastre o primeiro cliente pelo formulário ao lado — informe o CNPJ para preencher os dados automaticamente.</p>
+                  <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); }} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Cadastrar cliente</button>
+                </>
+              )}
+            </div>
           ) : items.map(item => (
-            <button key={item.id} onClick={() => { setSelected(item); setDraft(item); }} className={`w-full rounded-xl border p-3 text-left cursor-pointer transition-colors ${selected?.id === item.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 hover:bg-slate-50'}`}>
+            <button key={item.id} onClick={() => { setSelected(item); setDraft(item); setSuccess(''); }} className={`w-full rounded-xl border p-3 text-left cursor-pointer transition-colors ${selected?.id === item.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 hover:bg-slate-50'}`}>
               <div className="font-bold">{item.legalName}</div>
               <div className="text-xs text-slate-500">{item.cnpj} · {item.city || 'Sem cidade'}</div>
             </button>
@@ -147,7 +175,7 @@ export const ClientManager: React.FC = () => {
           </div>
           
           <div className="mt-5 flex gap-2">
-            <button onClick={() => void save()} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Salvar cliente</button>
+            <button onClick={() => void save()} disabled={saving} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700 disabled:opacity-50">{saving ? 'Salvando…' : 'Salvar cliente'}</button>
             {selected && <button onClick={() => void archive()} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-bold text-red-700 cursor-pointer hover:bg-red-50">Arquivar</button>}
           </div>
         </div>

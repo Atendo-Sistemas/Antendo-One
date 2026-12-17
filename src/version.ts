@@ -1,3 +1,3 @@
-export const APP_VERSION = 'v1.8.81';
-export const APP_BUILD_DATE = '17/10/2026';
-export const APP_RELEASE_NAME = 'Atendo One — Exclusão de motorista por empresa';
+export const APP_VERSION = 'v1.8.83';
+export const APP_BUILD_DATE = '16/12/2026';
+export const APP_RELEASE_NAME = 'Atendo One — Correções de segurança e experiência';

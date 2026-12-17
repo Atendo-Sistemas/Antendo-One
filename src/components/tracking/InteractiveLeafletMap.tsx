@@ -15,7 +15,7 @@ export const InteractiveLeafletMap: React.FC<InteractiveLeafletMapProps> = ({
   originCoords,
   destCoords,
   currentCoords,
-  vehiclePlate = 'ABC-1234',
+  vehiclePlate = 'Placa não informada',
   driverName = 'Motorista'
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
