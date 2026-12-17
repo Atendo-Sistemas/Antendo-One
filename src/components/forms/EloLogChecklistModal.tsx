@@ -728,7 +728,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
     try {
       const answers = buildAnswersPayload(formStage !== 'COMPLETO');
       const responsePayload = {
-        id: existingResponseId || `temp-${Date.now()}`,
+        id: existingResponseId || `temp-${crypto.randomUUID()}`,
         formId: form?.id || 'form-checklist-elolog',
         freightId,
         stage: formStage,

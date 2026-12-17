@@ -77,6 +77,20 @@ export const SuperAdminDashboard: React.FC = () => {
     void loadData();
   }, []);
 
+  const handleImpersonate = async (t: Tenant) => {
+    // Abre a janela no clique (evita bloqueio de popup) e só navega após o
+    // POST com CSRF criar a sessão de suporte; nunca GET clicável.
+    const targetWindow = window.open('', '_blank');
+    try {
+      await api.impersonateTenant(t.id);
+      if (targetWindow) targetWindow.location.href = '/';
+      else window.location.href = '/';
+    } catch (e: any) {
+      targetWindow?.close();
+      setError(e.message || 'Não foi possível acessar a empresa em modo suporte.');
+    }
+  };
+
   const handleOpenCreate = () => {
     setEditingTenant(null);
     setName('');
@@ -434,7 +448,7 @@ export const SuperAdminDashboard: React.FC = () => {
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </button>
                         <button 
-                          onClick={() => window.open(`/api/admin/impersonate/${t.id}`, '_blank')}
+                          onClick={() => void handleImpersonate(t)}
                           className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
                           title="Acessar como empresa"
                         >

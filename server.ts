@@ -1,5 +1,5 @@
 import express from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
@@ -51,7 +51,8 @@ async function startServer() {
   });
   app.use((req, res, next) => {
     if (!String(req.headers.cookie || '').split(';').some(cookie => cookie.trim().startsWith('atendo_csrf='))) {
-      const secure = process.env.NODE_ENV === 'production' || String(process.env.APP_URL || '').startsWith('https://');
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const secure = forwardedProto === 'https' || req.secure || process.env.NODE_ENV === 'production' || String(process.env.APP_URL || '').startsWith('https://');
       res.append('Set-Cookie', `atendo_csrf=${encodeURIComponent(randomUUID())}; Path=/; SameSite=Lax${secure ? '; Secure' : ''}`);
     }
     next();
@@ -63,17 +64,37 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'sha256-b7b03057e94fe25acc9a10366b6cc21263896dd2ad2eac92946794b1306f9f6e' https://off.atendo.log.br; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https: wss:; frame-src 'self' https://off.atendo.log.br; worker-src 'self' blob:; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'sha256-b7b03057e94fe25acc9a10366b6cc21263896dd2ad2eac92946794b1306f9f6e' https://off.atendo.log.br; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://off.atendo.log.br; frame-src 'self' https://off.atendo.log.br; worker-src 'self' blob:; form-action 'self'");
     const forwardedProto = String(res.req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
     if (forwardedProto === 'https' || res.req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
   });
 
-  type RateBucket = { count: number; resetAt: number; failures: number; blockedUntil: number };
+  // Rotas públicas/login/OTP/cadastro/webhook não precisam de payload grande:
+  // teto nomeado de 64 KB. Uploads legítimos (fotos/documentos em base64)
+  // seguem nas rotas autenticadas próprias, com o limite geral de 10 MB.
+  const PUBLIC_BODY_LIMIT = '64kb';
+  const isSmallBodyRoute = (path: string) => path.startsWith('/api/auth/') || path.startsWith('/api/public/') || path === '/api/webhooks/asaas' || path === '/api/analytics/visit';
+  const smallJsonParser = express.json({ limit: PUBLIC_BODY_LIMIT });
+  app.use((req, res, next) => (isSmallBodyRoute(req.path) ? smallJsonParser(req, res, next) : next()));
+
+  type RateBucket = { count: number; resetAt: number; failures: number; blockedUntil: number; lastFailureAt: number };
   const rateBuckets = new Map<string, RateBucket>();
   const rateWindowMs = 60 * 1000;
   const authOperation = (path: string) => path.includes('/login') ? 'login' : path.includes('/request-otp') ? 'otp-request' : path.includes('/verify-otp') ? 'otp-verify' : path.includes('register') ? 'register' : path.includes('password') || path.includes('recovery') ? 'recovery' : 'auth';
   const getRateKey = (req: express.Request) => `${req.ip}:${req.path.startsWith('/api/auth/') ? authOperation(req.path) : req.path === '/api/webhooks/asaas' ? 'webhook' : 'api'}`;
+  const AUTH_FAILURES_BEFORE_BLOCK = 5;
+  const AUTH_FAILURE_MEMORY_MS = 15 * 60 * 1000;
+  const accountRateKey = (req: express.Request): string | null => {
+    if (!req.path.startsWith('/api/auth/')) return null;
+    const body = (req as any).body || {};
+    const identifier = String(body.email || body.phone || '').trim().toLowerCase().replace(/\D/g, '').length >= 10 && body.phone
+      ? String(body.phone).replace(/\D/g, '')
+      : String(body.email || '').trim().toLowerCase();
+    if (!identifier) return null;
+    // Chave por conta (hash, sem guardar e-mail/telefone em claro no mapa).
+    return `account:${authOperation(req.path)}:${createHash('sha256').update(identifier).digest('hex').slice(0, 32)}`;
+  };
   const rateLimit = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const now = Date.now();
     const key = getRateKey(req);
@@ -81,37 +102,58 @@ async function startServer() {
     const isWebhook = key.endsWith(':webhook');
     const limit = isAuth ? 10 : isWebhook ? 180 : 240;
     const windowMs = isAuth ? 15 * 60 * 1000 : rateWindowMs;
-    const current = rateBuckets.get(key);
-    if (!current || current.resetAt <= now) rateBuckets.set(key, { count: 1, resetAt: now + windowMs, failures: current?.failures || 0, blockedUntil: current?.blockedUntil || 0 });
-    else current.count += 1;
-    const bucket = rateBuckets.get(key)!;
-    if (bucket.blockedUntil > now) {
-      res.setHeader('Retry-After', String(Math.ceil((bucket.blockedUntil - now) / 1000)));
+    const keys = [key];
+    const accountKey = isAuth ? accountRateKey(req) : null;
+    if (accountKey) keys.push(accountKey);
+    const buckets = keys.map(bucketKey => {
+      const current = rateBuckets.get(bucketKey);
+      if (!current || current.resetAt <= now) {
+        const fresh: RateBucket = { count: 1, resetAt: now + windowMs, failures: current && now - current.lastFailureAt < AUTH_FAILURE_MEMORY_MS ? current.failures : 0, blockedUntil: current?.blockedUntil || 0, lastFailureAt: current?.lastFailureAt || 0 };
+        rateBuckets.set(bucketKey, fresh);
+        return fresh;
+      }
+      current.count += 1;
+      return current;
+    });
+    const bucket = buckets[0];
+    const blockedUntil = Math.max(...buckets.map(item => item.blockedUntil));
+    if (blockedUntil > now) {
+      // Tentativa durante o bloqueio NÃO conta como nova falha nem estende
+      // o bloqueio: sem handler de finish e sem tocar em failures/blockedUntil.
+      res.setHeader('Retry-After', String(Math.ceil((blockedUntil - now) / 1000)));
       return res.status(429).json({ error: 'Acesso temporariamente bloqueado após tentativas consecutivas. Aguarde antes de tentar novamente.' });
     }
     res.setHeader('X-RateLimit-Limit', String(limit));
     res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - bucket.count)));
     res.setHeader('X-RateLimit-Reset', String(Math.ceil(bucket.resetAt / 1000)));
-    if (bucket.count > limit) {
+    if (buckets.some(item => item.count > limit)) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
       return res.status(429).json({ error: 'Muitas requisições. Aguarde antes de tentar novamente.' });
     }
     res.once('finish', () => {
       if (!isAuth) return;
-      if ([401, 403, 429].includes(res.statusCode)) {
-        bucket.failures += 1;
-        const backoffMinutes = Math.min(60, Math.max(1, 2 ** Math.min(bucket.failures - 1, 6)));
-        bucket.blockedUntil = Date.now() + backoffMinutes * 60 * 1000;
+      // Só credencial inválida (401) alimenta o bloqueio. 403/429 (inclusive
+      // respostas durante bloqueio) nunca estendem o bloqueio indefinidamente.
+      if (res.statusCode === 401) {
+        const failedAt = Date.now();
+        for (const item of buckets) {
+          if (failedAt - item.lastFailureAt >= AUTH_FAILURE_MEMORY_MS) item.failures = 0;
+          item.failures += 1;
+          item.lastFailureAt = failedAt;
+          if (item.failures >= AUTH_FAILURES_BEFORE_BLOCK) {
+            const backoffMinutes = Math.min(60, Math.max(1, 2 ** Math.min(item.failures - AUTH_FAILURES_BEFORE_BLOCK, 6)));
+            item.blockedUntil = failedAt + backoffMinutes * 60 * 1000;
+          }
+        }
       } else if (res.statusCode >= 200 && res.statusCode < 300) {
-        bucket.failures = 0;
-        bucket.blockedUntil = 0;
+        for (const item of buckets) { item.failures = 0; item.blockedUntil = 0; }
       }
     });
     next();
   };
   const rateCleanup = setInterval(() => {
     const now = Date.now();
-    rateBuckets.forEach((bucket, key) => { if (bucket.resetAt <= now) rateBuckets.delete(key); });
+    rateBuckets.forEach((bucket, key) => { if (bucket.resetAt <= now && bucket.blockedUntil <= now && now - bucket.lastFailureAt >= AUTH_FAILURE_MEMORY_MS) rateBuckets.delete(key); });
   }, 5 * 60 * 1000);
   rateCleanup.unref();
   app.use(rateLimit);
@@ -378,6 +420,8 @@ async function startServer() {
   }
 
   app.use((error: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (error?.type === 'entity.too.large') return res.status(413).json({ error: 'Conteúdo enviado acima do limite permitido.' });
+    if (error?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Conteúdo enviado inválido.' });
     const correlationId = String(req.headers['x-request-id'] || `corr-${Date.now()}-${randomUUID().slice(0, 8)}`);
     db.addErrorLog({
       correlationId,

@@ -145,6 +145,8 @@ class DatabaseStore {
   posts: BlogPost[] = [];
   asaasPayments: any[] = [];
   asaasSubscriptions: any[] = [];
+  // Idempotencia duravel do webhook Asaas (ids processados, retencao no handler).
+  asaasWebhookEvents: { id: string; processedAt: string }[] = [];
   helpPages: { role: string; content: string }[] = [
     { role: 'ADMIN', content: '' },
     { role: 'SUPERVISOR', content: '' },
@@ -569,7 +571,7 @@ class DatabaseStore {
       Object.assign(existing, input, { updatedAt: now });
       return existing;
     }
-    const created: DriverCompanyLink = { ...input, id: `driver-link-${Date.now()}-${randomUUID().slice(0, 8)}`, createdAt: now, updatedAt: now };
+    const created: DriverCompanyLink = { ...input, id: `driver-link-${randomUUID()}`, createdAt: now, updatedAt: now };
     this.driverCompanyLinks.unshift(created);
     return created;
   }
@@ -651,6 +653,7 @@ class DatabaseStore {
       posts: this.posts,
       asaasPayments: this.asaasPayments,
       asaasSubscriptions: this.asaasSubscriptions,
+      asaasWebhookEvents: this.asaasWebhookEvents,
       helpPages: this.helpPages,
       legalDocumentVersions: this.legalDocumentVersions,
       whatsappConfigs: safeWhatsAppConfigs,
@@ -677,7 +680,7 @@ class DatabaseStore {
         this.ensureSystemContent();
         return;
       }
-    for (const key of ['tenants', 'users', 'drivers', 'vehicles', 'freights', 'freightLocations', 'freightAlertDispatches', 'tripExpenses', 'notifications', 'notificationDeliveries', 'pushSubscriptions', 'forms', 'formResponses', 'auditLogs', 'errorLogs', 'visitAnalytics', 'driverCompanyLinks', 'driverCompanyProfiles', 'freightInterests', 'companyVehicles', 'companyStops', 'lodgingPartners', 'clients', 'budgets', 'tenantBudgetForms', 'pages', 'posts', 'asaasPayments', 'asaasSubscriptions', 'helpPages', 'legalDocumentVersions']) {
+    for (const key of ['tenants', 'users', 'drivers', 'vehicles', 'freights', 'freightLocations', 'freightAlertDispatches', 'tripExpenses', 'notifications', 'notificationDeliveries', 'pushSubscriptions', 'forms', 'formResponses', 'auditLogs', 'errorLogs', 'visitAnalytics', 'driverCompanyLinks', 'driverCompanyProfiles', 'freightInterests', 'companyVehicles', 'companyStops', 'lodgingPartners', 'clients', 'budgets', 'tenantBudgetForms', 'pages', 'posts', 'asaasPayments', 'asaasSubscriptions', 'asaasWebhookEvents', 'helpPages', 'legalDocumentVersions']) {
         if (Array.isArray(state[key])) (this as any)[key] = state[key];
       }
       if (state.whatsappConfigs && typeof state.whatsappConfigs === 'object') {
@@ -1258,7 +1261,7 @@ class DatabaseStore {
   addAuditLog(entry: Omit<AuditLog, 'id' | 'createdAt'>): AuditLog {
     const log: AuditLog = {
       ...entry,
-      id: `audit-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      id: `audit-${randomUUID()}`,
       createdAt: new Date().toISOString()
     };
     this.auditLogs.unshift(log);
@@ -1346,8 +1349,8 @@ class DatabaseStore {
     const cleanMessage = String(entry.message || 'Erro interno').replace(/Bearer\s+[^\s]+/gi, 'Bearer [REDACTED]').replace(/(token|password|secret|authorization|otp|code)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]').replace(/\b\d{6}\b/g, '[OTP_REDACTED]').slice(0, 1000);
     const log: ErrorLogEntry = {
       ...entry,
-      id: `error-${Date.now()}-${randomUUID().slice(0, 8)}`,
-      correlationId: entry.correlationId || `corr-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      id: `error-${randomUUID()}`,
+      correlationId: entry.correlationId || `corr-${randomUUID()}`,
       message: cleanMessage,
       createdAt: new Date().toISOString(),
       service: entry.service || 'elolog-app'
@@ -1361,7 +1364,7 @@ class DatabaseStore {
   addNotification(entry: Omit<AppNotification, 'id' | 'read' | 'createdAt'>): AppNotification {
     const notif: AppNotification = {
       ...entry,
-      id: `notif-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      id: `notif-${randomUUID()}`,
       read: false,
       createdAt: new Date().toISOString()
     };
@@ -1389,7 +1392,7 @@ class DatabaseStore {
     const now = new Date().toISOString();
     const delivery: NotificationDelivery = {
       ...entry,
-      id: `delivery-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      id: `delivery-${randomUUID()}`,
       createdAt: now,
       updatedAt: now,
     };
@@ -1432,6 +1435,11 @@ class DatabaseStore {
 
   revokeRefreshFamily(familyId: string): void {
     for (const [tokenId, token] of this.refreshTokens) if (token.familyId === familyId) this.refreshTokens.delete(tokenId);
+  }
+
+  revokeRefreshTokensForUser(userId: string): void {
+    for (const [tokenId, token] of this.refreshTokens) if (token.userId === userId) this.refreshTokens.delete(tokenId);
+    for (const [token, data] of this.authTokens) if (data.userId === userId) this.authTokens.delete(token);
   }
 
   getUserIdFromToken(token: string): string | null {

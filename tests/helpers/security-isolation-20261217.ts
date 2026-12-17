@@ -152,6 +152,9 @@ try {
   check('2 ADMIN não promove a ADMIN', (await call('PUT', '/users/u-operador', admin, { role: 'ADMIN' })).status === 403);
   check('2 ADMIN altera papel de nível inferior', (await call('PUT', '/users/u-operador', admin, { role: 'SUPERVISOR' })).status === 200);
   check('2 dono redefine senha de ADMIN', (await call('PUT', '/users/u-admin', dono, { password: 'senha-nova-123' })).status === 200);
+  // PR2: troca de senha revoga a sessão do ADMIN; simula novo login dele.
+  admin.activeSessionId = 'sess-u-admin';
+  admin.activeSessionExpiresAt = new Date(Date.now() + 3600_000).toISOString();
   check('2 ADMIN não bloqueia dono', (await call('DELETE', '/users/u-dono', admin)).status === 403);
   check('2 ADMIN não bloqueia outro ADMIN', (await call('DELETE', '/users/u-admin2', admin)).status === 403);
   check('2 dono bloqueia ADMIN', (await call('DELETE', '/users/u-admin2', dono)).status === 200);

@@ -271,7 +271,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
       newCategory === 'ESTACIONAMENTO' ? 'Estacionamento / Pernoite' : 'Outra Despesa';
 
     const newItem: TripExpenseItem = {
-      id: `item-${Date.now()}-${crypto.randomUUID()}`,
+      id: `item-${crypto.randomUUID()}`,
       category: newCategory,
       date: newDate,
       description: newDescription || defaultDesc,
@@ -321,7 +321,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
   const buildReportObject = (status: TripExpenseReport['status'] = 'ENVIADO'): TripExpenseReport => {
     const selectedFreight = freightsList.find(f => f.id === selectedFreightId);
     return {
-      id: existingReport?.id || `exp-${Date.now()}`,
+      id: existingReport?.id || `exp-${crypto.randomUUID()}`,
       tenantId: existingReport?.tenantId || freight?.tenantId || currentUser?.tenantId || selectedTenantId || undefined,
       freightId: selectedFreightId || undefined,
       freightCode: selectedFreight?.code || existingReport?.freightCode || undefined,

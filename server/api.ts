@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { buildAtendoCrmCreateTenantRequest, externalTenantIdFromResponse } from './atendoCrmProvisioning';
 import { sanitizeServerHtml } from './sanitizeHtml';
 import { APP_VERSION } from '../src/version';
@@ -261,6 +262,8 @@ export async function sendPushNotificationToUsers(recipients: User[], payload: a
         if (!fcmResponse.ok) throw Object.assign(new Error('FCM delivery failed'), { statusCode: fcmResponse.status === 400 || fcmResponse.status === 404 ? 404 : fcmResponse.status });
       } else {
         if (!publicVapidKey || !privateVapidKey) continue;
+        const endpointHost = (() => { try { return new URL(String(sub?.endpoint || '')).hostname; } catch { return ''; } })();
+        if (!endpointHost || await hostResolvesToPrivateAddress(endpointHost)) continue;
         await webpush.sendNotification(sub, JSON.stringify(payload));
       }
       sent++;
@@ -305,7 +308,7 @@ function setSessionCookies(res: Response, token: string, refreshToken?: string):
   // Secure cookies are accepted only over HTTPS. Prefer the proxy's actual
   // protocol so local HTTP and misconfigured APP_URL values do not discard the
   // login response in the browser.
-  const secure = requestIsHttps || (configuredHttps && process.env.NODE_ENV === 'production');
+  const secure = requestIsHttps || process.env.NODE_ENV === 'production' || configuredHttps;
   const base = `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
   res.append('Set-Cookie', `${ACCESS_COOKIE}=${encodeURIComponent(token)}; Max-Age=600; ${base}`);
   if (refreshToken) res.append('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(refreshToken)}; Max-Age=${Math.floor(REFRESH_TOKEN_TTL_MS / 1000)}; ${base}`);
@@ -323,9 +326,12 @@ const sessionResponseForClient = (req: Request, user: User, token: string, refre
 });
 
 function clearSessionCookies(res: Response): void {
-  res.append('Set-Cookie', `${ACCESS_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`);
-  res.append('Set-Cookie', `${REFRESH_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`);
-  res.append('Set-Cookie', `${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`);
+  const forwardedProto = String(res.req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const secure = forwardedProto === 'https' || res.req.secure || process.env.NODE_ENV === 'production' || String(process.env.APP_URL || '').startsWith('https://');
+  const suffix = secure ? '; Secure' : '';
+  res.append('Set-Cookie', `${ACCESS_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${suffix}`);
+  res.append('Set-Cookie', `${REFRESH_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${suffix}`);
+  res.append('Set-Cookie', `${CSRF_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax${suffix}`);
 }
 
 function issueUserSession(user: User) {
@@ -342,6 +348,124 @@ function issueUserSession(user: User) {
   db.saveRefreshToken(refreshTokenId, user.id, refreshFamilyId, new Date(Date.now() + REFRESH_TOKEN_TTL_MS));
   void db.persistNow();
   return { token, refreshToken, expiresAt };
+}
+
+// ---- Hardening PR2 (2026-12-17): constantes nomeadas ----
+export const MIN_PASSWORD_LENGTH = 8;
+export const OTP_DAILY_LIMIT_PER_PHONE = 15;
+export const OTP_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PUBLIC_EXPENSE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+export const ASAAS_WEBHOOK_EVENT_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+export const ASAAS_WEBHOOK_EVENT_MAX_RECORDS = 5000;
+
+const otpDailySends = new Map<string, number[]>();
+const otpDailyCount = (cleanPhone: string): number => {
+  const cutoff = Date.now() - OTP_DAILY_WINDOW_MS;
+  const kept = (otpDailySends.get(cleanPhone) || []).filter(ts => ts > cutoff);
+  if (kept.length) otpDailySends.set(cleanPhone, kept); else otpDailySends.delete(cleanPhone);
+  return kept.length;
+};
+const otpDailyLimitReached = (cleanPhone: string): boolean => otpDailyCount(cleanPhone) >= OTP_DAILY_LIMIT_PER_PHONE;
+const recordOtpSend = (cleanPhone: string): void => {
+  otpDailyCount(cleanPhone);
+  const list = otpDailySends.get(cleanPhone) || [];
+  list.push(Date.now());
+  otpDailySends.set(cleanPhone, list);
+  if (otpDailySends.size > 10000) {
+    const cutoff = Date.now() - OTP_DAILY_WINDOW_MS;
+    for (const [key, timestamps] of otpDailySends) if (!timestamps.some(ts => ts > cutoff)) otpDailySends.delete(key);
+  }
+};
+
+// Revoga sessao de acesso, refresh tokens e sessoes de suporte do usuario.
+// Usado ao trocar senha e ao bloquear: token antigo nao continua valido.
+function revokeUserSessions(user: User): void {
+  delete (user as any).activeSessionId;
+  delete (user as any).activeSessionExpiresAt;
+  db.revokeRefreshTokensForUser(user.id);
+  activeRefreshFamilies.delete(user.id);
+  for (const [sessionId, session] of activeSupportSessions) {
+    if (session.targetUserId === user.id) activeSupportSessions.delete(sessionId);
+  }
+}
+
+// Prestacao publica expira 30 dias apos finalizacao (aprovacao) ou, sem
+// aprovacao, apos a geracao. Derivado de campos persistidos (sem migracao).
+const publicExpenseExpiresAt = (report: any): number => {
+  const base = Date.parse(report?.approvedAt || '') || Date.parse(report?.createdAt || '') || 0;
+  const explicit = Date.parse(report?.publicExpiresAt || '');
+  return explicit || (base ? base + PUBLIC_EXPENSE_EXPIRY_MS : 0);
+};
+const publicExpenseLinkValid = (report: any): boolean => {
+  const expiresAt = publicExpenseExpiresAt(report);
+  return expiresAt > 0 && expiresAt > Date.now();
+};
+
+// ---- Upload: allowlist de tipo/extensao + assinatura do conteudo ----
+const UPLOAD_ALLOWLIST: Record<string, { mime: string; magic?: (bytes: Buffer) => boolean }> = {
+  pdf: { mime: 'application/pdf', magic: b => b.subarray(0, 5).toString('latin1') === '%PDF-' },
+  jpg: { mime: 'image/jpeg', magic: b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  jpeg: { mime: 'image/jpeg', magic: b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  png: { mime: 'image/png', magic: b => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  webp: { mime: 'image/webp', magic: b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+  gif: { mime: 'image/gif', magic: b => ['GIF87a', 'GIF89a'].includes(b.subarray(0, 6).toString('latin1')) },
+  doc: { mime: 'application/msword', magic: b => b.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) },
+  xls: { mime: 'application/vnd.ms-excel', magic: b => b.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) },
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', magic: b => b[0] === 0x50 && b[1] === 0x4b },
+  xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', magic: b => b[0] === 0x50 && b[1] === 0x4b },
+  txt: { mime: 'text/plain' },
+  csv: { mime: 'text/csv' }
+};
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+const SAFE_FILE_DATA_URL = /^data:(?:image\/(?:png|jpeg|webp|gif)|application\/pdf);base64,[A-Za-z0-9+/=\s]+$/i;
+const validateUploadedFile = (file: any): { name: string; mimeType: string; dataUrl: string } | null => {
+  if (!file || typeof file.name !== 'string' || typeof file.dataUrl !== 'string' || file.dataUrl.length > 8_000_000) return null;
+  const name = file.name.replace(/[\\/]+/g, '_').trim().slice(0, 180);
+  const extension = name.split('.').pop()?.toLowerCase() || '';
+  const allowed = UPLOAD_ALLOWLIST[extension];
+  if (!allowed || !name.includes('.')) return null;
+  const match = file.dataUrl.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match || match[1].toLowerCase() !== allowed.mime) return null;
+  let bytes: Buffer;
+  try { bytes = Buffer.from(match[2], 'base64'); } catch { return null; }
+  if (!bytes.length || bytes.length > 6_000_000) return null;
+  if (allowed.magic && !allowed.magic(bytes)) return null;
+  if (!allowed.magic && /<\s*(?:script|html|iframe|svg)\b/i.test(bytes.subarray(0, 4096).toString('utf8'))) return null;
+  return { name, mimeType: allowed.mime, dataUrl: `data:${allowed.mime};base64,${match[2].replace(/\s+/g, '')}` };
+};
+// Varre respostas (inclusive aninhadas do checklist) atras de data: URLs
+// executaveis (html/svg/script). Fotos/assinaturas legitimas sao imagem raster.
+const containsUnsafeDataUrl = (value: unknown, depth = 0): boolean => {
+  if (depth > 8) return false;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^data:/i.test(trimmed)) return !SAFE_FILE_DATA_URL.test(trimmed);
+    return false;
+  }
+  if (Array.isArray(value)) return value.some(item => containsUnsafeDataUrl(item, depth + 1));
+  if (value && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(item => containsUnsafeDataUrl(item, depth + 1));
+  return false;
+};
+
+// ---- SSRF: host publico (literal + resolucao DNS) ----
+const publicHostCheckCache = new Map<string, { expiresAt: number; blocked: boolean }>();
+async function hostResolvesToPrivateAddress(hostname: string): Promise<boolean> {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (isPrivateOrLocalHostname(host)) return true;
+  const cached = publicHostCheckCache.get(host);
+  if (cached && cached.expiresAt > Date.now()) return cached.blocked;
+  let blocked = false;
+  try {
+    const addresses = await dnsLookup(host, { all: true, verbatim: true });
+    blocked = addresses.length === 0 || addresses.some(entry => isPrivateOrLocalHostname(entry.address));
+  } catch {
+    // Falha de DNS nao bloqueia cadastro de provedor legitimo (o envio falha
+    // sozinho); o bloqueio e para resolucao comprovadamente privada.
+    blocked = false;
+  }
+  if (publicHostCheckCache.size > 1000) publicHostCheckCache.clear();
+  publicHostCheckCache.set(host, { expiresAt: Date.now() + 5 * 60 * 1000, blocked });
+  return blocked;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -827,6 +951,7 @@ const enqueueFreightAlertWhatsApp = <T,>(send: () => Promise<T>): Promise<T> => 
 async function sendConfiguredEmail(user: User, subject: string, body: string, tenantId?: string | null): Promise<'SENT' | 'NOT_CONFIGURED'> {
   const config: any = (tenantId && db.tenantEmailConfigs.get(tenantId)) || (user.tenantId && db.tenantEmailConfigs.get(user.tenantId)) || db.saasGlobalConfig.emailConfig;
   if (!user.email || !config?.isActive || !config.host || !config.user || !config.password) return 'NOT_CONFIGURED';
+  if (await hostResolvesToPrivateAddress(String(config.host))) return 'NOT_CONFIGURED';
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: Number(config.port || 587),
@@ -906,7 +1031,7 @@ export async function dispatchConfiguredNotification(eventKey: string, recipient
         const sendWhatsApp = () => sendToWhatsAppGateway(config, {
           number: user.phone,
           body: eventKey === 'FRETE_PUBLICADO' ? freightAlertWhatsAppBody(template, tenantId, user, recipientValues) : interpolateNotification(template.whatsappBody, recipientValues),
-          externalKey: `${eventKey}-${Date.now()}-${user.id}`
+          externalKey: `${eventKey}-${randomUUID()}`
         });
         const result = eventKey === 'FRETE_PUBLICADO' ? await enqueueFreightAlertWhatsApp(sendWhatsApp) : await sendWhatsApp();
         const providerMessageId = String((result as any)?.messageId || (result as any)?.id || '') || undefined;
@@ -935,10 +1060,43 @@ apiRouter.post('/webhooks/asaas', async (req: AuthenticatedRequest, res: Respons
   if (!tokenMatches) return res.status(401).json({ error: 'Webhook Asaas não autorizado' });
   const eventId = String(req.body?.id || '');
   const event = String(req.body?.event || '');
-  const payment = req.body?.payment || {};
-  const subscriptionPayload = req.body?.subscription || {};
+  let payment = req.body?.payment || {};
+  let subscriptionPayload = req.body?.subscription || {};
   if (!eventId || !event) return res.status(400).json({ error: 'Evento Asaas inválido' });
-  const duplicate = db.asaasPayments.some((item: any) => item.webhookEventIds?.includes(eventId)) || db.asaasSubscriptions.some((item: any) => item.webhookEventIds?.includes(eventId));
+  // Idempotência durável além dos últimos 50 por registro: ids processados
+  // persistem no snapshot com retenção de 180 dias (teto de registros).
+  if (!Array.isArray(db.asaasWebhookEvents)) db.asaasWebhookEvents = [];
+  const retentionCutoff = Date.now() - ASAAS_WEBHOOK_EVENT_RETENTION_MS;
+  db.asaasWebhookEvents = db.asaasWebhookEvents.filter(item => Date.parse(item.processedAt || '') > retentionCutoff).slice(-ASAAS_WEBHOOK_EVENT_MAX_RECORDS);
+  const duplicate = db.asaasWebhookEvents.some(item => item.id === eventId)
+    || db.asaasPayments.some((item: any) => item.webhookEventIds?.includes(eventId))
+    || db.asaasSubscriptions.some((item: any) => item.webhookEventIds?.includes(eventId));
+  // Reconsulta autoritativa quando há credencial configurada: o status que
+  // vale é o do Asaas, não o do payload. Sem credencial (sandbox) ou se a
+  // reconsulta falhar, processa o payload como antes, sem quebrar o fluxo.
+  const asaasApiKey = String(db.saasGlobalConfig.asaasConfig?.apiKey || '');
+  if (!duplicate && asaasApiKey && (payment.id || subscriptionPayload.id)) {
+    const baseUrl = db.saasGlobalConfig.asaasConfig?.environment === 'production' ? 'https://api.asaas.com/v3' : 'https://api-sandbox.asaas.com/v3';
+    const headers = { 'Content-Type': 'application/json', access_token: asaasApiKey };
+    try {
+      if (payment.id) {
+        const response = await fetch(`${baseUrl}/payments/${encodeURIComponent(String(payment.id))}`, { headers, signal: AbortSignal.timeout(8000) });
+        if (response.ok) {
+          const authoritative: any = await response.json().catch(() => null);
+          if (authoritative?.id) payment = { ...payment, status: authoritative.status || payment.status, subscription: authoritative.subscription || payment.subscription, value: authoritative.value ?? payment.value, externalReference: authoritative.externalReference || payment.externalReference };
+        }
+      }
+      if (subscriptionPayload.id) {
+        const response = await fetch(`${baseUrl}/subscriptions/${encodeURIComponent(String(subscriptionPayload.id))}`, { headers, signal: AbortSignal.timeout(8000) });
+        if (response.ok) {
+          const authoritative: any = await response.json().catch(() => null);
+          if (authoritative?.id) subscriptionPayload = { ...subscriptionPayload, status: authoritative.status || subscriptionPayload.status, value: authoritative.value ?? subscriptionPayload.value, cycle: authoritative.cycle || subscriptionPayload.cycle, nextDueDate: authoritative.nextDueDate || subscriptionPayload.nextDueDate, externalReference: authoritative.externalReference || subscriptionPayload.externalReference };
+        }
+      }
+    } catch {
+      db.addErrorLog({ service: 'asaas-webhook', route: 'webhooks/asaas', method: 'POST', event: 'ASAAS_WEBHOOK_RECONSULT_FAILED', message: 'Reconsulta ao Asaas falhou; evento processado pelo payload recebido.' });
+    }
+  }
   if (!duplicate) {
     if (payment.id || payment.subscription) {
       let paymentRecord = db.asaasPayments.find((item: any) => item.asaasPaymentId === payment.id);
@@ -1006,6 +1164,7 @@ apiRouter.post('/webhooks/asaas', async (req: AuthenticatedRequest, res: Respons
         }
       }
     }
+    db.asaasWebhookEvents.push({ id: eventId, processedAt: new Date().toISOString() });
     db.addAuditLog({ ip: requestIp(req), tenantId: undefined, userId: 'asaas-webhook', userName: 'Asaas Webhook', userRole: 'SUPER_ADMIN', action: 'ASAAS_WEBHOOK', entity: payment.id ? 'AsaasPayment' : 'AsaasSubscription', entityId: String(payment.id || subscriptionPayload.id || eventId), details: `Evento ${event} recebido e processado de forma idempotente.` });
     await db.persistNow();
   }
@@ -1569,7 +1728,7 @@ apiRouter.get('/public/tracking/:token/events', (req: AuthenticatedRequest, res:
 apiRouter.get('/public/expenses/:token', (req: AuthenticatedRequest, res: Response) => {
   const token = String(req.params.token || '').trim();
   if (!/^[a-f0-9]{32,64}$/i.test(token)) return res.status(404).json({ error: 'Documento não encontrado.' });
-  const report = (db.tripExpenses || []).find(reportItem => reportItem.publicToken === token && !reportItem.archivedAt);
+  const report = (db.tripExpenses || []).find(reportItem => reportItem.publicToken === token && !reportItem.archivedAt && publicExpenseLinkValid(reportItem));
   if (!report) return res.status(404).json({ error: 'Documento não encontrado ou indisponível.' });
   const reportTenant = (report as any)['tenant' + 'Id'];
   const company = reportTenant ? db.tenants.find(tenantRecord => tenantRecord.id === reportTenant) : undefined;
@@ -1690,23 +1849,30 @@ apiRouter.post('/public/freights/:id/interest', publicFreightInterestIpLimiter, 
   if (!isValidBrazilianLoginPhone(cleanPhone)) return res.status(400).json({ error: 'Informe um telefone brasileiro válido com DDD.' });
   const lastInterestAttempt = publicInterestAttempts.get(cleanPhone);
   if (lastInterestAttempt && Date.now() - lastInterestAttempt < PUBLIC_INTEREST_RATE_WINDOW_MS) return res.status(429).json({ error: 'Já recebemos uma solicitação para este telefone. Aguarde alguns minutos antes de tentar novamente.' });
+  if (otpDailyLimitReached(cleanPhone)) return res.status(429).json({ error: 'Limite diário de códigos para este telefone atingido. Tente novamente amanhã.' });
   // Pré-checagens sem mutar nada (nome de cadastro existente nunca é tocado).
   const phoneMatches = db.users.filter(user => normalizePhoneForLookup(user.phone) === cleanPhone);
-  if (phoneMatches.length > 1) return res.status(409).json({ error: 'Este telefone está associado a mais de uma conta. Solicite suporte para evitar uma vinculação incorreta.' });
   const phoneOwner = phoneMatches[0];
-  if (phoneOwner && phoneOwner.role !== 'MOTORISTA') return res.status(409).json({ error: 'Este telefone já está associado a outro tipo de conta e não pode ser duplicado como motorista.' });
   const existingDriver = phoneOwner?.driverId ? db.drivers.find(item => item.id === phoneOwner!.driverId || item.userId === phoneOwner!.id) : undefined;
-  if (phoneOwner && !existingDriver) return res.status(409).json({ error: 'Este telefone está associado a uma conta de motorista sem perfil completo. Solicite suporte.' });
-  if (existingDriver) {
-    const existingInterest = db.freightInterests.find(item => item.freightId === freight.id && item.driverId === existingDriver.id && ['PENDENTE', 'APROVADO'].includes(item.status));
-    if (existingInterest) return res.status(409).json({ error: existingInterest.status === 'APROVADO' ? 'Este motorista já foi aprovado para o frete.' : 'Já existe uma solicitação pendente para este frete.' });
-    const companyLink = db.getDriverCompanyLink(existingDriver.id, freight.tenantId);
-    const freightLink = db.getDriverCompanyLink(existingDriver.id, freight.tenantId, freight.id);
-    if (companyLink?.status === 'BLOQUEADO' || freightLink?.status === 'BLOQUEADO') return res.status(403).json({ error: 'A empresa bloqueou novas solicitações deste motorista.' });
+  const existingInterest = existingDriver ? db.freightInterests.find(item => item.freightId === freight.id && item.driverId === existingDriver.id && ['PENDENTE', 'APROVADO'].includes(item.status)) : undefined;
+  const companyLink = existingDriver ? db.getDriverCompanyLink(existingDriver.id, freight.tenantId) : undefined;
+  const freightLink = existingDriver ? db.getDriverCompanyLink(existingDriver.id, freight.tenantId, freight.id) : undefined;
+  const interestBlocked = phoneMatches.length > 1
+    || (phoneOwner && phoneOwner.role !== 'MOTORISTA')
+    || (phoneOwner && !existingDriver)
+    || Boolean(existingInterest)
+    || companyLink?.status === 'BLOQUEADO' || freightLink?.status === 'BLOQUEADO'
+    || phoneOwner?.status === 'BLOQUEADO';
+  if (interestBlocked) {
+    // Resposta idêntica à de sucesso, sem enviar código e sem revelar se o
+    // telefone já tem conta, interesse ou bloqueio. Cooldown evita sondagem.
+    publicInterestAttempts.set(cleanPhone, Date.now());
+    return res.status(201).json({ success: true, message: 'Se os dados estiverem corretos, você receberá um código pelo WhatsApp para continuar.' });
   }
   publicInterestAttempts.set(cleanPhone, Date.now());
   if (publicInterestAttempts.size > 10000) { for (const [key, timestamp] of publicInterestAttempts) if (Date.now() - timestamp >= PUBLIC_INTEREST_RATE_WINDOW_MS) publicInterestAttempts.delete(key); }
   const code = randomInt(100000, 1000000).toString();
+  recordOtpSend(cleanPhone);
   pendingFreightInterests.set(cleanPhone, { freightId: freight.id, name, phone, code, expiresAt: Date.now() + 5 * 60 * 1000, failedAttempts: 0 });
   const waResult = await sendToWhatsAppGateway(resolveWhatsAppConfig(freight.tenantId), { number: cleanPhone, body: `Atendo One: seu código para concluir o cadastro de interesse no frete ${freight.code} é ${code}. Válido por 5 minutos.`, externalKey: `freight-interest-${randomUUID()}` });
   if (!waResult.success) {
@@ -1715,7 +1881,7 @@ apiRouter.post('/public/freights/:id/interest', publicFreightInterestIpLimiter, 
     publicInterestAttempts.delete(cleanPhone);
     return res.status(502).json({ error: 'Não foi possível enviar o código pelo WhatsApp. Solicite novamente em alguns instantes.' });
   }
-  res.status(201).json({ success: true, message: 'Código enviado pelo WhatsApp. Valide o telefone para continuar.' });
+  res.status(201).json({ success: true, message: 'Se os dados estiverem corretos, você receberá um código pelo WhatsApp para continuar.' });
 });
 const publicDriverRegistrationLimiter = rateLimit({
   windowMs: PUBLIC_INTEREST_RATE_WINDOW_MS,
@@ -1742,8 +1908,15 @@ apiRouter.post('/public/drivers/register', publicDriverRegistrationLimiter, asyn
   if (req.body?.termsAccepted !== true || req.body?.privacyAccepted !== true) return res.status(400).json({ error: 'É necessário aceitar os Termos de Uso e a Política de Privacidade.' });
   const lastAttempt = publicDriverRegistrationAttempts.get(cleanPhone);
   if (lastAttempt && Date.now() - lastAttempt < PUBLIC_INTEREST_RATE_WINDOW_MS) return res.status(429).json({ error: 'Já recebemos um cadastro para este telefone. Aguarde alguns minutos antes de tentar novamente.' });
-  if (db.users.some(user => user.email?.trim().toLowerCase() === email || normalizePhoneForLookup(user.phone) === cleanPhone)) return res.status(409).json({ error: 'Este e-mail ou telefone já possui cadastro. Acesse sua conta.' });
-  if (db.drivers.some(driver => normalizePublicIdentity(driver.cpf) === cpf || normalizePublicIdentity(driver.cnh) === cnh)) return res.status(409).json({ error: 'Este CPF ou CNH já possui cadastro. Acesse sua conta.' });
+  if (otpDailyLimitReached(cleanPhone)) return res.status(429).json({ error: 'Limite diário de códigos para este telefone atingido. Tente novamente amanhã.' });
+  const duplicateRegistration = db.users.some(user => user.email?.trim().toLowerCase() === email || normalizePhoneForLookup(user.phone) === cleanPhone)
+    || db.drivers.some(driver => normalizePublicIdentity(driver.cpf) === cpf || normalizePublicIdentity(driver.cnh) === cnh);
+  if (duplicateRegistration) {
+    // Mesma resposta do sucesso, sem criar conta nem enviar código: não
+    // revela se e-mail/telefone/CPF/CNH já possuem cadastro.
+    publicDriverRegistrationAttempts.set(cleanPhone, Date.now());
+    return res.status(201).json({ success: true, message: 'Se os dados estiverem corretos, você receberá um código pelo WhatsApp para concluir o cadastro.' });
+  }
   publicDriverRegistrationAttempts.set(cleanPhone, Date.now());
   const now = new Date().toISOString();
   const userId = `user-driver-directory-${randomUUID()}`;
@@ -1756,6 +1929,7 @@ apiRouter.post('/public/drivers/register', publicDriverRegistrationLimiter, asyn
   newDriver.directoryConsentPending = req.body?.directoryConsent === true;
   const code = randomInt(100000, 1000000).toString();
   const expiresAt = Date.now() + 5 * 60 * 1000;
+  recordOtpSend(cleanPhone);
   activeOTPs.set(cleanPhone, { code, expiresAt, failedAttempts: 0 });
   activeOTPs.set(userId, { code, expiresAt, failedAttempts: 0 });
   const waResult = await sendToWhatsAppGateway(resolveWhatsAppConfig(), { number: cleanPhone, body: `Atendo One: seu código para concluir o cadastro de motorista é ${code}. Válido por 5 minutos.`, externalKey: `driver-directory-${randomUUID()}` });
@@ -1769,7 +1943,7 @@ apiRouter.post('/public/drivers/register', publicDriverRegistrationLimiter, asyn
     return res.status(502).json({ error: 'Não foi possível enviar o código pelo WhatsApp. Tente novamente em alguns instantes.' });
   }
   await db.persistNow();
-  return res.status(201).json({ success: true, message: 'Código enviado pelo WhatsApp. Valide o telefone para concluir o cadastro.' });
+  return res.status(201).json({ success: true, message: 'Se os dados estiverem corretos, você receberá um código pelo WhatsApp para concluir o cadastro.' });
 });
 // Apply auth middleware to all authenticated /api routes.
 apiRouter.use(authMiddleware);
@@ -1941,6 +2115,7 @@ apiRouter.get('/admin/backups/status', async (req: AuthenticatedRequest, res: Re
 apiRouter.put('/admin/backups/notifications', async (req: AuthenticatedRequest, res: Response) => {
   if (req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Acesso restrito ao Super Administrador.' });
   if (isTestOrDemoUser(req.user)) return res.status(403).json({ error: 'Perfis de teste não podem alterar alertas operacionais.' });
+  const previousBackupNotifications = db.saasGlobalConfig.backupNotifications;
   try {
     const next = backupNotificationConfigFromInput(req.body, backupNotificationConfig());
     db.saasGlobalConfig.backupNotifications = next;
@@ -1948,6 +2123,7 @@ apiRouter.put('/admin/backups/notifications', async (req: AuthenticatedRequest, 
     await db.persistNow();
     return res.json({ success: true, notifications: safeBackupNotifications() });
   } catch (error: any) {
+    db.saasGlobalConfig.backupNotifications = previousBackupNotifications;
     return res.status(400).json({ error: error?.message || 'Preferências de alerta de backup inválidas.' });
   }
 });
@@ -1982,7 +2158,7 @@ apiRouter.post('/admin/backups/whatsapp-test', async (req: AuthenticatedRequest,
     const result = await sendToWhatsAppGateway(resolveWhatsAppConfig(), {
       number: config.whatsappPhone,
       body: `Atendo One: teste de alerta do backup realizado pelo painel Super Admin em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`,
-      externalKey: `backup-alert-test-${Date.now()}`
+      externalKey: `backup-alert-test-${randomUUID()}`
     });
     db.addAuditLog({ ip: requestIp(req), tenantId: undefined, userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: result.success ? 'BACKUP_ALERT_TEST_SENT' : 'BACKUP_ALERT_TEST_FAILED', entity: 'BackupNotificationConfig', entityId: 'global-backup-alerts', details: result.success ? 'Teste de alerta WhatsApp de backup enviado.' : 'Gateway recusou o teste de alerta WhatsApp de backup.' });
     await db.persistNow();
@@ -2027,16 +2203,19 @@ apiRouter.post('/public/freights/:id/interest/complete', async (req: Authenticat
   const hasApprovedLink = db.driverCompanyLinks.some(item => item.driverId === driver.id && item.status === 'APROVADO');
   const nextDriverStatus = hasApprovedLink && driver.status !== 'INATIVO' ? driver.status : 'PENDENTE';
   const nextUserStatus = hasApprovedLink && user.status !== 'BLOQUEADO' ? user.status : 'PENDENTE';
+  // Validar tudo (inclusive placa de outro veículo) antes de mutar qualquer
+  // registro: erro aqui não pode deixar cadastro meio atualizado.
+  const vehiclePlateNormalized = hasVehicleData ? normalizePublicPlate(body.vehiclePlate) : '';
+  if (hasVehicleData && db.vehicles.some(item => normalizePublicPlate(item.plate) === vehiclePlateNormalized && item.driverId !== driver.id)) {
+    return res.status(409).json({ error: 'Esta placa já está vinculada a outro veículo. Verifique os dados.' });
+  }
   const completedAt = new Date().toISOString();
   Object.assign(driver, { name: String(body.name || driver.name).trim(), email: cleanEmail, phone: user.phone, cpf: String(body.cpf).trim(), cnh: String(body.cnh).trim(), cnhCategory: String(body.cnhCategory), cnhExpiresAt: String(body.cnhExpiresAt), city: String(body.city).trim(), state: String(body.state).trim().toUpperCase(), status: nextDriverStatus, updatedAt: completedAt });
   user.name = driver.name; user.email = driver.email; user.status = nextUserStatus; user.termsAcceptedAt = completedAt; user.privacyAcceptedAt = completedAt; user.termsVersion = CURRENT_LEGAL_VERSIONS.terms; user.privacyVersion = CURRENT_LEGAL_VERSIONS.privacy; user.updatedAt = completedAt;
   if (hasVehicleData) {
-    const plate = normalizePublicPlate(body.vehiclePlate);
-    const existingVehicle = db.vehicles.find(item => normalizePublicPlate(item.plate) === plate && item.driverId !== driver.id);
-    if (existingVehicle) return res.status(409).json({ error: 'Esta placa já está vinculada a outro veículo. Verifique os dados.' });
     const existingDriverVehicle = db.vehicles.find(item => item.driverId === driver.id);
     if (existingDriverVehicle) Object.assign(existingDriverVehicle, { type: String(body.vehicleType), brand: String(body.vehicleBrand).trim(), model: String(body.vehicleModel).trim(), year: Number(body.vehicleYear), plate: String(body.vehiclePlate).trim().toUpperCase(), capacityKg: Number(body.capacityKg), bodyType: String(body.bodyType || 'BAU'), renavam: String(body.vehicleRenavam || existingDriverVehicle.renavam || ''), status: 'ATIVO' });
-    else db.vehicles.push({ id: `vehicle-public-${Date.now()}`, driverId: driver.id, tenantId: null, type: String(body.vehicleType), brand: String(body.vehicleBrand).trim(), model: String(body.vehicleModel).trim(), year: Number(body.vehicleYear), plate: String(body.vehiclePlate).trim().toUpperCase(), renavam: String(body.vehicleRenavam || ''), capacityKg: Number(body.capacityKg), bodyType: String(body.bodyType || 'BAU'), status: 'ATIVO', createdAt: new Date().toISOString() } as Vehicle);
+    else db.vehicles.push({ id: `vehicle-public-${randomUUID()}`, driverId: driver.id, tenantId: null, type: String(body.vehicleType), brand: String(body.vehicleBrand).trim(), model: String(body.vehicleModel).trim(), year: Number(body.vehicleYear), plate: String(body.vehiclePlate).trim().toUpperCase(), renavam: String(body.vehicleRenavam || ''), capacityKg: Number(body.capacityKg), bodyType: String(body.bodyType || 'BAU'), status: 'ATIVO', createdAt: new Date().toISOString() } as Vehicle);
   }
   interest.profileCompleted = true;
   interest.updatedAt = completedAt;
@@ -2639,7 +2818,7 @@ apiRouter.post('/pages', (req: AuthenticatedRequest, res: Response) => {
   if (tenantId === undefined || (tenantId !== null && !db.tenants.some(tenant => tenant.id === tenantId))) return res.status(403).json({ error: 'Tenant não identificado' });
   const now = new Date().toISOString();
   const newPage: WebPage = {
-    id: `page-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `page-${randomUUID()}`,
     tenantId,
     slug: String(req.body?.slug || '').trim().toLowerCase(),
     title: String(req.body?.title || '').trim().slice(0, 200),
@@ -2675,7 +2854,7 @@ apiRouter.post('/posts', (req: AuthenticatedRequest, res: Response) => {
   if (tenantId === undefined || (tenantId !== null && !db.tenants.some(tenant => tenant.id === tenantId))) return res.status(403).json({ error: 'Tenant não identificado' });
   const now = new Date().toISOString();
   const newPost: BlogPost = {
-    id: `post-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `post-${randomUUID()}`,
     tenantId,
     slug: String(req.body?.slug || '').trim().toLowerCase(),
     title: String(req.body?.title || '').trim().slice(0, 200),
@@ -2724,7 +2903,7 @@ apiRouter.put('/pages/:id', async (req: AuthenticatedRequest, res: Response) => 
   if (legalType) {
     const previousVersion = page.contentVersion || '2026-08-27.1';
     const snapshot: LegalDocumentVersion = {
-      id: `legal-version-${Date.now()}-${randomUUID().slice(0, 8)}`,
+      id: `legal-version-${randomUUID()}`,
       documentType: legalType,
       version: previousVersion,
       title: page.title,
@@ -2917,9 +3096,10 @@ apiRouter.post('/support/sessions', (req: AuthenticatedRequest, res: Response) =
   return res.status(result.status).json(result.body);
 });
 
-// Compatibilidade com o botão "Acessar como empresa" do painel SaaS.
-// A rota cria a mesma sessão curta e redireciona a nova janela para a SPA.
-apiRouter.get('/admin/impersonate/:tenantId', (req: AuthenticatedRequest, res: Response) => {
+// Botão "Acessar como empresa" do painel SaaS: somente POST com CSRF
+// (nunca GET clicável/forwardável). Cria a mesma sessão curta de suporte;
+// o front abre a nova janela após a resposta.
+apiRouter.post('/admin/impersonate/:tenantId', (req: AuthenticatedRequest, res: Response) => {
   if (!req.user || req.user.role !== 'SUPER_ADMIN' || req.supportSession) {
     return res.status(403).json({ error: 'Somente um Super Admin autenticado pode acessar uma empresa em modo suporte.' });
   }
@@ -2930,8 +3110,7 @@ apiRouter.get('/admin/impersonate/:tenantId', (req: AuthenticatedRequest, res: R
   if (!targetUser) return res.status(404).json({ error: 'Nenhum usuário ativo disponível para suporte nesta empresa.' });
 
   const result = createSupportSession(req, res, targetUser);
-  if (result.status !== 200) return res.status(result.status).json(result.body);
-  return res.redirect('/');
+  return res.status(result.status).json(result.body);
 });
 
 apiRouter.post('/support/sessions/end', (req: AuthenticatedRequest, res: Response) => {
@@ -2972,33 +3151,27 @@ apiRouter.post('/auth/login', async (req: AuthenticatedRequest, res: Response) =
   }
 
   const targetUser = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
-
-  if (!targetUser) {
-    auditAuthFailure(req, 'LOGIN_FAILED', email, 'Tentativa de login com usuário inexistente.');
-    return res.status(401).json({ error: 'Credenciais inválidas.' });
+  // Mensagem genérica: não revela se a conta existe, se tem senha ou se está
+  // pendente/bloqueada antes de a senha correta ser apresentada. A comparação
+  // roda mesmo sem conta (hash fictício) para não vazar por tempo de resposta.
+  const GENERIC_LOGIN_ERROR = 'Credenciais inválidas. Confira e-mail e senha ou acesse pelo código do WhatsApp.';
+  const storedHash = targetUser?.password && typeof targetUser.password === 'string' && targetUser.password.startsWith('$2')
+    ? targetUser.password
+    : '$2b$12$zuZtO2GLWhHWSqfcK9YHvemW344pQaFR4o4itFNP4ouFxU17mdVvO';
+  const isMatch = typeof password === 'string' && password.length > 0
+    ? await bcrypt.compare(password, storedHash).catch(() => false)
+    : false;
+  if (!targetUser || !targetUser.password || !isMatch) {
+    auditAuthFailure(req, 'LOGIN_FAILED', email, 'Tentativa de login recusada (resposta genérica).');
+    return res.status(401).json({ error: GENERIC_LOGIN_ERROR });
   }
-
-  // Check if pending approval
+  // Senha correta comprovada: só agora o status da conta pode ser informado.
   if (targetUser.status === 'PENDENTE') {
     return res.status(403).json({ error: 'Seu cadastro foi realizado com sucesso, mas ainda não foi liberado. Aguarde a aprovação do Super Administrador.' });
   }
   if (targetUser.status === 'BLOQUEADO') {
     auditAuthFailure(req, 'LOGIN_FAILED', email, 'Tentativa de login de usuário bloqueado.');
     return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
-  }
-
-  // Password login is allowed only for accounts with a bcrypt hash.
-  // Accounts without a password must use the protected WhatsApp OTP flow.
-  if (!targetUser.password || typeof targetUser.password !== 'string' || !targetUser.password.startsWith('$2')) {
-    return res.status(401).json({ error: 'Este usuário deve acessar pelo código OTP do WhatsApp.' });
-  }
-  if (!password) {
-    return res.status(401).json({ error: 'Senha é obrigatória para este usuário.' });
-  }
-  const isMatch = await bcrypt.compare(password, targetUser.password).catch(() => false);
-  if (!isMatch) {
-    auditAuthFailure(req, 'LOGIN_FAILED', email, 'Tentativa de login com senha inválida.');
-    return res.status(401).json({ error: 'Credenciais inválidas.' });
   }
 
   targetUser.lastLoginAt = new Date().toISOString();
@@ -3156,25 +3329,26 @@ apiRouter.post('/auth/request-otp', async (req: AuthenticatedRequest, res: Respo
   }
 
   const matchingUsers = db.users.filter(user => normalizePhoneForLookup(user.phone) === cleanPhone);
-  if (matchingUsers.length > 1) {
-    return res.status(409).json({ error: 'Este telefone está associado a mais de uma conta. Solicite suporte.' });
-  }
-  const targetUser = matchingUsers[0];
-
-  if (!targetUser) {
-    return res.status(404).json({ error: 'Nenhum usuário cadastrado com este telefone.' });
-  }
-
-  if (targetUser.status === 'PENDENTE') {
-    return res.status(403).json({ error: 'Cadastro pendente de aprovação pelo Super Administrador.' });
-  }
-  if (targetUser.status === 'BLOQUEADO') {
-    return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
-  }
-
+  const targetUser = matchingUsers.length === 1 ? matchingUsers[0] : undefined;
+  // Cooldown e teto diário valem para o telefone, exista conta ou não, para a
+  // resposta não virar oráculo de existência.
   const lastSentAt = otpLastSentAt.get(cleanPhone);
   if (lastSentAt && Date.now() - lastSentAt < OTP_RESEND_COOLDOWN_MS) {
     return res.status(429).json({ error: 'Um código já foi solicitado recentemente. Aguarde um minuto antes de pedir outro.' });
+  }
+  if (otpDailyLimitReached(cleanPhone)) {
+    return res.status(429).json({ error: 'Limite diário de códigos para este telefone atingido. Tente novamente amanhã.' });
+  }
+  otpLastSentAt.set(cleanPhone, Date.now());
+  if (otpLastSentAt.size > 10000) {
+    const cutoff = Date.now() - OTP_RESEND_COOLDOWN_MS;
+    for (const [key, timestamp] of otpLastSentAt) if (timestamp < cutoff) otpLastSentAt.delete(key);
+  }
+  const GENERIC_OTP_RESPONSE = { success: true, message: 'Se houver uma conta ativa com este telefone, você receberá um código pelo WhatsApp.' };
+  if (!targetUser || targetUser.status !== 'ATIVO') {
+    // Sem conta, duplicado, pendente ou bloqueado: mesma resposta, sem envio.
+    auditAuthFailure(req, 'OTP_REQUEST_GENERIC', `phone-last4:${cleanPhone.slice(-4)}`, 'Solicitação OTP respondida de forma genérica.');
+    return res.json(GENERIC_OTP_RESPONSE);
   }
 
   // Generate a cryptographically secure 6-digit code.
@@ -3187,11 +3361,7 @@ apiRouter.post('/auth/request-otp', async (req: AuthenticatedRequest, res: Respo
     activeOTPs.set(cleanUserPhone, { code, expiresAt, failedAttempts: 0 });
   }
   activeOTPs.set(targetUser.id, { code, expiresAt, failedAttempts: 0 });
-  otpLastSentAt.set(cleanPhone, Date.now());
-  if (otpLastSentAt.size > 10000) {
-    const cutoff = Date.now() - OTP_RESEND_COOLDOWN_MS;
-    for (const [key, timestamp] of otpLastSentAt) if (timestamp < cutoff) otpLastSentAt.delete(key);
-  }
+  recordOtpSend(cleanPhone);
 
   const tenantId = targetUser.tenantId || 'tenant-translog-01';
   const config = resolveWhatsAppConfig(tenantId);
@@ -3201,7 +3371,7 @@ apiRouter.post('/auth/request-otp', async (req: AuthenticatedRequest, res: Respo
   const waResult = await sendToWhatsAppGateway(config, {
     number: cleanPhone,
     body: messageBody,
-    externalKey: `otp-${Date.now()}`
+    externalKey: `otp-${randomUUID()}`
   });
 
   db.addAuditLog({ ip: requestIp(req),
@@ -3216,13 +3386,10 @@ apiRouter.post('/auth/request-otp', async (req: AuthenticatedRequest, res: Respo
   });
   if (!waResult.success) {
     return res.status(502).json({
-      error: 'Não foi possível enviar o código OTP pelo WhatsApp. Verifique a configuração ou a sessão do canal e tente novamente.'
+      error: 'Não foi possível enviar o código pelo WhatsApp agora. Tente novamente em alguns instantes.'
     });
   }
-  res.json({
-    success: true,
-    message: `Código de login aceito pelo gateway WhatsApp para ${phone}. Verifique suas mensagens.`
-  });
+  res.json(GENERIC_OTP_RESPONSE);
 });
 
 // Verify WhatsApp OTP for Login
@@ -3249,10 +3416,7 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
   }
 
   const matchingUsers = db.users.filter(user => normalizePhoneForLookup(user.phone) === cleanPhone);
-  if (matchingUsers.length > 1) {
-    return res.status(409).json({ error: 'Este telefone está associado a mais de uma conta. Solicite suporte.' });
-  }
-  const targetUser = matchingUsers[0];
+  const targetUser = matchingUsers.length === 1 ? matchingUsers[0] : undefined;
 
   // Interesse público pendente: conta/vínculo só nascem agora, após o OTP.
   // Se houver OTP de login válido para o mesmo telefone, ele tem prioridade.
@@ -3263,7 +3427,7 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
     if (!normalOtpMatches) {
       if (Date.now() > pendingInterest.expiresAt) {
         pendingFreightInterests.delete(cleanPhone);
-        return res.status(400).json({ error: 'Código de verificação expirou (validade de 5 minutos). Solicite um novo código.' });
+        return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
       }
       const expected = Buffer.from(pendingInterest.code, 'utf8');
       const provided = Buffer.from(submittedCode, 'utf8');
@@ -3272,9 +3436,9 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
         auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, `Código de interesse inválido; tentativa ${pendingInterest.failedAttempts}/5.`);
         if (pendingInterest.failedAttempts >= 5) {
           pendingFreightInterests.delete(cleanPhone);
-          return res.status(429).json({ error: 'Muitas tentativas incorretas. Código bloqueado. Solicite um novo código.' });
+          return res.status(429).json({ error: 'Muitas tentativas incorretas. Solicite um novo código.' });
         }
-        return res.status(400).json({ error: `Código de verificação inválido. Tentativa ${pendingInterest.failedAttempts}/5.` });
+        return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
       }
       pendingFreightInterests.delete(cleanPhone);
       const materialized = materializeFreightInterest(pendingInterest, requestIp(req));
@@ -3289,28 +3453,23 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
     }
   }
 
-  if (!targetUser) {
-    auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, 'Tentativa OTP para telefone não cadastrado.');
-    return res.status(404).json({ error: 'Usuário não encontrado para este telefone.' });
-  }
-
-  if (targetUser.status === 'BLOQUEADO') {
-    auditAuthFailure(req, 'OTP_VERIFY_FAILED', `user:${targetUser.id}`, 'Tentativa OTP de usuário bloqueado.');
-    return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
+  if (!targetUser || targetUser.status === 'BLOQUEADO') {
+    auditAuthFailure(req, 'OTP_VERIFY_FAILED', `phone-last4:${cleanPhone.slice(-4)}`, 'Tentativa OTP recusada (resposta genérica).');
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   const cleanUserPhone = normalizePhoneForLookup(targetUser.phone);
   const activeOtp = activeOTPs.get(cleanPhone) || activeOTPs.get(cleanUserPhone) || activeOTPs.get(targetUser.id);
 
   if (!activeOtp) {
-    return res.status(400).json({ error: 'Nenhum código ativo encontrado para este telefone. Solicite um novo código.' });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   if (Date.now() > activeOtp.expiresAt) {
     activeOTPs.delete(cleanPhone);
     activeOTPs.delete(cleanUserPhone);
     activeOTPs.delete(targetUser.id);
-    return res.status(400).json({ error: 'Código de verificação expirou (validade de 5 minutos).' });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   const expectedCode = Buffer.from(activeOtp.code, 'utf8');
@@ -3323,9 +3482,9 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
       activeOTPs.delete(cleanPhone);
       activeOTPs.delete(cleanUserPhone);
       activeOTPs.delete(targetUser.id);
-      return res.status(429).json({ error: 'Muitas tentativas incorretas. Código bloqueado. Solicite um novo código.' });
+      return res.status(429).json({ error: 'Muitas tentativas incorretas. Solicite um novo código.' });
     }
-    return res.status(400).json({ error: `Código de verificação inválido. Tentativa ${activeOtp.failedAttempts}/5.` });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   // Successful verification
@@ -3458,20 +3617,23 @@ apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: 
   const cleanRegistrationPhone = normalizePhoneForLookup(normalizedPhone);
   const passwordValue = typeof password === 'string' ? password : '';
 
-  if (normalizedCompanyName.length < 3 || normalizedResponsibleName.length < 3 || !/^\S+@\S+\.\S+$/.test(normalizedEmail) || !isValidCnpj(normalizedCnpj) || !isValidBrazilianLoginPhone(cleanRegistrationPhone) || passwordValue.length < 8 || termsAccepted !== true || privacyAccepted !== true) {
+  if (normalizedCompanyName.length < 3 || normalizedResponsibleName.length < 3 || !/^\S+@\S+\.\S+$/.test(normalizedEmail) || !isValidCnpj(normalizedCnpj) || !isValidBrazilianLoginPhone(cleanRegistrationPhone) || passwordValue.length < MIN_PASSWORD_LENGTH || termsAccepted !== true || privacyAccepted !== true) {
     return res.status(400).json({ error: 'Preencha os campos com formatos válidos e aceite os termos.' });
   }
 
-  // Check if email already registered
-  const emailExists = db.users.some(u => String(u.email || '').trim().toLowerCase() === normalizedEmail);
-  if (emailExists) {
-    return res.status(400).json({ error: 'Este e-mail já está sendo utilizado por outra conta.' });
+  if (otpDailyLimitReached(cleanRegistrationPhone)) {
+    return res.status(429).json({ error: 'Limite diário de códigos para este telefone atingido. Tente novamente amanhã.' });
   }
-
-  // Check if CNPJ already registered
-  const cnpjExists = db.tenants.some(t => normalizePublicIdentity(t.cnpj) === normalizedCnpj);
-  if (cnpjExists) {
-    return res.status(400).json({ error: 'Este CNPJ já está cadastrado no sistema.' });
+  // E-mail/CNPJ já cadastrados: mesma resposta do sucesso, sem criar
+  // pendência nem enviar código (não revela existência).
+  const duplicateRegistration = db.users.some(u => String(u.email || '').trim().toLowerCase() === normalizedEmail)
+    || db.tenants.some(t => normalizePublicIdentity(t.cnpj) === normalizedCnpj)
+    || db.users.some(u => u.phone && normalizePhoneForLookup(u.phone) === cleanRegistrationPhone);
+  if (duplicateRegistration) {
+    return res.json({
+      success: true,
+      message: 'Se os dados estiverem corretos e ainda não houver cadastro, você receberá um código de verificação pelo WhatsApp do responsável.'
+    });
   }
 
   cleanupPendingRegistrations();
@@ -3504,6 +3666,7 @@ apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: 
     acceptedAt: new Date().toISOString()
   });
   registrationLastSentAt.set(key, Date.now());
+  recordOtpSend(cleanRegistrationPhone);
 
   // Attempt real WhatsApp dispatch if gateway configured
   const cleanPhone = cleanRegistrationPhone;
@@ -3512,13 +3675,13 @@ apiRouter.post('/auth/register-company', async (req: AuthenticatedRequest, res: 
     sendToWhatsAppGateway(config, {
       number: cleanPhone,
       body: `🚚 [Atendo One] Olá ${responsibleName}, seu código de verificação para o cadastro da empresa ${companyName} é: *${code}*.`,
-      externalKey: `reg-wa-${Date.now()}`
+      externalKey: `reg-wa-${randomUUID()}`
     }).catch(err => console.error('WhatsApp reg err:', err));
   }
 
   res.json({
     success: true,
-    message: 'Código de verificação enviado para o e-mail e WhatsApp do responsável!'
+    message: 'Se os dados estiverem corretos e ainda não houver cadastro, você receberá um código de verificação pelo WhatsApp do responsável.'
   });
 });
 
@@ -3533,13 +3696,13 @@ apiRouter.post('/auth/verify-registration', async (req: AuthenticatedRequest, re
   const pending = pendingRegistrations.get(key);
 
   if (!pending) {
-    return res.status(404).json({ error: 'Nenhum cadastro pendente encontrado para este e-mail.' });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   if (Date.now() > pending.expiresAt) {
     pendingRegistrations.delete(key);
     registrationLastSentAt.delete(key);
-    return res.status(400).json({ error: 'O código de verificação expirou. Faça o cadastro novamente.' });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   const submittedCode = String(code).trim();
@@ -3552,12 +3715,12 @@ apiRouter.post('/auth/verify-registration', async (req: AuthenticatedRequest, re
       pendingRegistrations.delete(key);
       return res.status(429).json({ error: 'Muitas tentativas incorretas. Faça o cadastro novamente.' });
     }
-    return res.status(400).json({ error: 'Código de verificação incorreto.' });
+    return res.status(400).json({ error: 'Código de verificação inválido ou expirado. Solicite um novo código.' });
   }
 
   // Success! Create actual database structures in PENDENTE state
-  const tenantId = `tenant-${Date.now()}`;
-  const userId = `user-${Date.now()}`;
+  const tenantId = `tenant-${randomUUID()}`;
+  const userId = `user-${randomUUID()}`;
   const now = new Date().toISOString();
 
   const hashedPassword = pending.passwordHash;
@@ -3709,8 +3872,8 @@ apiRouter.post('/tenants', async (req: AuthenticatedRequest, res: Response) => {
   if (normalizePhoneForLookup(normalizedPhone).length < 10) {
     return res.status(400).json({ error: 'Informe um celular válido para o responsável.' });
   }
-  if (String(password).length < 6 || password !== req.body.confirmPassword) {
-    return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres e coincidir com a confirmação.' });
+  if (String(password).length < MIN_PASSWORD_LENGTH || password !== req.body.confirmPassword) {
+    return res.status(400).json({ error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres e coincidir com a confirmação.` });
   }
   if (termsAccepted !== true || privacyAccepted !== true) {
     return res.status(400).json({ error: 'O cadastro exige aceite dos Termos de Uso e da Política de Privacidade.' });
@@ -3725,7 +3888,7 @@ apiRouter.post('/tenants', async (req: AuthenticatedRequest, res: Response) => {
   const now = new Date().toISOString();
   const selectedPlan = plan === 'EMPRESARIAL' || plan === 'PROFISSIONAL' ? plan : 'BASICO';
   const newTenant: Tenant = {
-    id: `tenant-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `tenant-${randomUUID()}`,
     name: normalizedName,
     legalName: String(legalName || normalizedName).trim() || normalizedName,
     cnpj: String(cnpj).trim(),
@@ -3756,7 +3919,7 @@ apiRouter.post('/tenants', async (req: AuthenticatedRequest, res: Response) => {
   };
 
   const newUser: User = {
-    id: `user-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `user-${randomUUID()}`,
     tenantId: newTenant.id,
     name: String(responsibleName).trim(),
     email: normalizedEmail,
@@ -3816,9 +3979,12 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
   if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada' });
 
   const { name, legalName, cnpj, email, phone, zipCode, address, number, neighborhood, city, state, plan, status, allowedOperations } = req.body;
+  // Validar tudo antes de mutar: erro não pode deixar a empresa meio editada.
+  if (cnpj && String(cnpj).replace(/\D/g, '') !== String(tenant.cnpj || '').replace(/\D/g, '') && !isValidCnpj(cnpj)) return res.status(400).json({ error: 'CNPJ inválido: confira os dígitos verificadores.' });
+  if (plan && plan !== tenant.plan && !isSuperAdmin) return res.status(403).json({ error: 'Apenas o Super Administrador pode alterar o plano contratado da empresa.' });
+  if (status && status !== tenant.status && !isSuperAdmin) return res.status(403).json({ error: 'Apenas o Super Administrador pode aprovar ou alterar o status operacional da empresa.' });
   if (name) tenant.name = name;
   if (legalName) tenant.legalName = legalName;
-  if (cnpj && String(cnpj).replace(/\D/g, '') !== String(tenant.cnpj || '').replace(/\D/g, '') && !isValidCnpj(cnpj)) return res.status(400).json({ error: 'CNPJ inválido: confira os dígitos verificadores.' });
   if (cnpj) tenant.cnpj = cnpj;
   if (email) tenant.email = email;
   if (phone) tenant.phone = phone;
@@ -3835,9 +4001,6 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
   }
 
   if (plan && plan !== tenant.plan) {
-    if (!isSuperAdmin) {
-      return res.status(403).json({ error: 'Apenas o Super Administrador pode alterar o plano contratado da empresa.' });
-    }
     tenant.plan = plan;
     tenant.planLimits = {
       maxUsers: plan === 'EMPRESARIAL' ? 100 : plan === 'PROFISSIONAL' ? 25 : 5,
@@ -3850,9 +4013,6 @@ apiRouter.put('/tenants/:id', async (req: AuthenticatedRequest, res: Response) =
   }
 
   if (status && status !== tenant.status) {
-    if (!isSuperAdmin) {
-      return res.status(403).json({ error: 'Apenas o Super Administrador pode aprovar ou alterar o status operacional da empresa.' });
-    }
     tenant.status = status;
     // Auto-approve associated users when the tenant/company is approved
     if (status === 'ATIVA') {
@@ -4137,7 +4297,7 @@ apiRouter.post('/users', async (req: AuthenticatedRequest, res: Response) => {
   if (normalizedName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return res.status(400).json({ error: 'Nome e e-mail são obrigatórios' });
   }
-  if (password !== undefined && String(password).trim() && String(password).trim().length < 8) return res.status(400).json({ error: 'A senha deve ter pelo menos 8 caracteres.' });
+  if (password !== undefined && String(password).trim() && String(password).trim().length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` });
 
   // Check if email already registered
   const emailExists = db.users.some(u => u.email.trim().toLowerCase() === normalizedEmail);
@@ -4151,8 +4311,8 @@ apiRouter.post('/users', async (req: AuthenticatedRequest, res: Response) => {
   const hashedPassword = password && password.trim() ? await bcrypt.hash(password.trim(), 10) : undefined;
   const now = new Date().toISOString();
 
-  const newUserId = `user-${Date.now()}`;
-  const newDriverId = `driver-${Date.now()}`;
+  const newUserId = `user-${randomUUID()}`;
+  const newDriverId = `driver-${randomUUID()}`;
   const isDriver = requestedRole === 'MOTORISTA';
   const normalizedCpf = String(cpf || '').replace(/\D/g, '');
   const normalizedCnh = String(cnh || '').replace(/\s/g, '').toUpperCase();
@@ -4226,7 +4386,7 @@ apiRouter.post('/users', async (req: AuthenticatedRequest, res: Response) => {
       if (!/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(normalizedPlate) || !vehicleModel || !vehicleBrand || !Number.isInteger(vehicleYearNumber) || vehicleYearNumber < 1950 || vehicleYearNumber > new Date().getFullYear() + 1) {
         return res.status(400).json({ error: 'Os dados do veículo são inválidos. Informe marca, modelo, ano e placa válida.' });
       }
-      const newVehicleId = `vehicle-${Date.now()}`;
+      const newVehicleId = `vehicle-${randomUUID()}`;
       const newVehicle: Vehicle = {
         id: newVehicleId,
         driverId: newDriverId,
@@ -4327,18 +4487,25 @@ apiRouter.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => 
     nextTenantId = null;
   }
   if (status !== undefined && !['ATIVO', 'PENDENTE', 'BLOQUEADO'].includes(status)) return res.status(400).json({ error: 'Status de usuário inválido.' });
-  if (password !== undefined && String(password).trim() && String(password).trim().length < 8) return res.status(400).json({ error: 'A senha deve ter pelo menos 8 caracteres.' });
+  if (password !== undefined && String(password).trim() && String(password).trim().length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` });
 
+  const passwordChanged = Boolean(password && String(password).trim());
+  const nextPasswordHash = passwordChanged ? await bcrypt.hash(String(password).trim(), 12) : undefined;
   user.name = normalizedName;
   user.email = normalizedEmail;
   user.phone = normalizedPhone;
   if (role !== undefined && nextTenantId !== undefined) user.tenantId = nextTenantId;
-  if (password && String(password).trim()) {
-    user.password = await bcrypt.hash(String(password).trim(), 12);
-  }
+  if (nextPasswordHash) user.password = nextPasswordHash;
 
   if (canManageUserFields && role !== undefined) user.role = role;
   if (canManageUserFields && status !== undefined) user.status = status;
+  if (passwordChanged || user.status === 'BLOQUEADO') {
+    revokeUserSessions(user);
+    if (isSelf && user.status !== 'BLOQUEADO') {
+      const issued = issueUserSession(user);
+      setSessionCookies(res, issued.token, issued.refreshToken);
+    }
+  }
 
   user.updatedAt = new Date().toISOString();
 
@@ -4392,6 +4559,7 @@ apiRouter.delete('/users/:id', async (req: AuthenticatedRequest, res: Response) 
   }
   targetUser.status = 'BLOQUEADO';
   targetUser.readOnly = true;
+  revokeUserSessions(targetUser);
   targetUser.updatedAt = new Date().toISOString();
   db.addAuditLog({ ip: requestIp(req),
     tenantId: targetUser.tenantId || undefined,
@@ -4425,12 +4593,18 @@ apiRouter.put('/auth/profile', async (req: AuthenticatedRequest, res: Response) 
   if (normalizedName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) return res.status(400).json({ error: 'Nome e e-mail válidos são obrigatórios.' });
   if (db.users.some(item => item.id !== user.id && item.email.trim().toLowerCase() === normalizedEmail)) return res.status(409).json({ error: 'Este e-mail já está sendo utilizado por outra conta.' });
   if (normalizedPhone && db.users.some(item => item.id !== user.id && item.phone && normalizePhoneForLookup(item.phone) === normalizePhoneForLookup(normalizedPhone))) return res.status(409).json({ error: 'Este telefone já está associado a outra conta.' });
-  if (password !== undefined && String(password).trim() && String(password).trim().length < 8) return res.status(400).json({ error: 'A senha deve ter pelo menos 8 caracteres.' });
+  if (password !== undefined && String(password).trim() && String(password).trim().length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` });
+  const profilePasswordChanged = Boolean(password && password.trim());
+  const profilePasswordHash = profilePasswordChanged ? await bcrypt.hash(password.trim(), 12) : undefined;
   user.name = normalizedName;
   user.email = normalizedEmail;
   user.phone = normalizedPhone;
-  if (password && password.trim()) {
-    user.password = await bcrypt.hash(password.trim(), 10);
+  if (profilePasswordHash) {
+    user.password = profilePasswordHash;
+    // Troca de senha revoga sessões/refresh antigos; a sessão atual é reemitida.
+    revokeUserSessions(user);
+    const issued = issueUserSession(user);
+    setSessionCookies(res, issued.token, issued.refreshToken);
   }
 
   user.updatedAt = new Date().toISOString();
@@ -4574,12 +4748,12 @@ apiRouter.post('/drivers/register', async (req: AuthenticatedRequest, res: Respo
   if (duplicateDriver) return res.status(409).json({ error: 'CPF ou CNH já está associado a outro motorista.' });
   if (duplicatePlate) return res.status(409).json({ error: 'A placa já está associada a outro veículo.' });
   const now = new Date().toISOString();
-  const userId = `user-driver-${Date.now()}`;
-  const driverId = `driver-${Date.now()}`;
+  const userId = `user-driver-${randomUUID()}`;
+  const driverId = `driver-${randomUUID()}`;
   const hasVehicle = Boolean(String(req.body?.vehiclePlate || '').trim() || String(req.body?.vehicleBrand || '').trim() || String(req.body?.vehicleModel || '').trim());
   const newUser: User = { id: userId, tenantId: null, name, email, phone, role: 'MOTORISTA', status: 'ATIVO', accountType: 'REAL', readOnly: false, driverId, lastLoginAt: null, createdAt: now };
   const newDriver: Driver = { id: driverId, userId, tenantId: null, name, cpf, rg: String(req.body?.rg || ''), birthDate: String(req.body?.birthDate || ''), phone, email, zipCode: String(req.body?.zipCode || ''), address: String(req.body?.address || ''), city: String(req.body?.city || ''), state: String(req.body?.state || '').toUpperCase(), cnh, cnhCategory: String(req.body?.cnhCategory || 'B') as Driver['cnhCategory'], cnhExpiresAt: String(req.body?.cnhExpiresAt || ''), status: 'DISPONIVEL', rating: 0, completedTrips: 0, vehiclesCount: hasVehicle ? 1 : 0, createdAt: now };
-  const newVehicle: Vehicle | undefined = hasVehicle ? { id: `vehicle-${Date.now()}`, driverId, tenantId: null, type: String(req.body?.vehicleType || 'TRUCK') as Vehicle['type'], brand: String(req.body?.vehicleBrand || ''), model: String(req.body?.vehicleModel || ''), year: Number(req.body?.vehicleYear || new Date().getFullYear()), plate, renavam: String(req.body?.vehicleRenavam || ''), capacityKg: Number(req.body?.capacityKg || 0), bodyType: String(req.body?.bodyType || 'BAU') as Vehicle['bodyType'], status: 'ATIVO', createdAt: now } : undefined;
+  const newVehicle: Vehicle | undefined = hasVehicle ? { id: `vehicle-${randomUUID()}`, driverId, tenantId: null, type: String(req.body?.vehicleType || 'TRUCK') as Vehicle['type'], brand: String(req.body?.vehicleBrand || ''), model: String(req.body?.vehicleModel || ''), year: Number(req.body?.vehicleYear || new Date().getFullYear()), plate, renavam: String(req.body?.vehicleRenavam || ''), capacityKg: Number(req.body?.capacityKg || 0), bodyType: String(req.body?.bodyType || 'BAU') as Vehicle['bodyType'], status: 'ATIVO', createdAt: now } : undefined;
   db.users.push(newUser);
   db.drivers.push(newDriver);
   if (newVehicle) db.vehicles.push(newVehicle);
@@ -4689,18 +4863,48 @@ apiRouter.put('/drivers/:id/company-profile', async (req: AuthenticatedRequest, 
   if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
   const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.body?.tenantId || '') : req.user.tenantId!;
   if (!tenantId || (req.user.role !== 'SUPER_ADMIN' && !driverApprovedForTenant(driver.id, tenantId))) return res.status(403).json({ error: 'Perfil completo somente com vínculo aprovado com esta empresa.' });
-  let profile = db.driverCompanyProfiles.find(item => item.driverId === driver.id && item.tenantId === tenantId);
+  const existingProfile = db.driverCompanyProfiles.find(item => item.driverId === driver.id && item.tenantId === tenantId);
+  // Validar uploads novos antes de mutar qualquer coisa. Arquivos já salvos
+  // (mesmo id+conteúdo) são mantidos como estão para não quebrar documentos
+  // legítimos antigos ao editar notas.
+  let nextFiles: any[] | undefined;
+  if (Array.isArray(req.body?.files)) {
+    if (req.body.files.length > 20) return res.status(400).json({ error: 'Limite de 20 arquivos por motorista.' });
+    nextFiles = [];
+    for (const file of req.body.files) {
+      const alreadyStored = existingProfile?.files?.find((item: any) => item.id && file?.id === item.id && file?.dataUrl === item.dataUrl);
+      if (alreadyStored) { nextFiles.push(alreadyStored); continue; }
+      const validated = validateUploadedFile(file);
+      if (!validated) return res.status(400).json({ error: 'Arquivo não permitido. Envie PDF, imagem (JPG, PNG, WEBP, GIF), DOC/DOCX, XLS/XLSX, TXT ou CSV válido.' });
+      nextFiles.push({ id: randomUUID(), name: validated.name, mimeType: validated.mimeType, dataUrl: validated.dataUrl, createdAt: new Date().toISOString() });
+    }
+  }
+  let profile = existingProfile;
   if (!profile) {
     profile = { id: randomUUID(), driverId: driver.id, tenantId, notes: '', files: [], createdAt: new Date().toISOString() };
     db.driverCompanyProfiles.unshift(profile);
   }
   if (req.body?.notes !== undefined) profile.notes = String(req.body.notes || '').slice(0, 10000);
-  if (Array.isArray(req.body?.files)) {
-    profile.files = req.body.files.filter((file: any) => file && typeof file.name === 'string' && typeof file.dataUrl === 'string' && file.dataUrl.length <= 8_000_000).slice(0, 20).map((file: any) => ({ id: file.id || randomUUID(), name: file.name.slice(0, 180), mimeType: String(file.mimeType || 'application/octet-stream').slice(0, 120), dataUrl: file.dataUrl, createdAt: file.createdAt || new Date().toISOString() }));
-  }
+  if (nextFiles) profile.files = nextFiles;
   profile.updatedAt = new Date().toISOString();
   await db.persistNow();
   return res.json(profile);
+});
+
+apiRouter.get('/drivers/:id/company-profile/files/:fileId/download', (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user?.tenantId && req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Empresa não identificada.' });
+  const tenantId = req.user.role === 'SUPER_ADMIN' ? String(req.query.tenantId || '') : req.user.tenantId!;
+  if (req.user.role !== 'SUPER_ADMIN' && !driverApprovedForTenant(req.params.id, tenantId)) return res.status(403).json({ error: 'Perfil completo somente com vínculo aprovado com esta empresa.' });
+  const profile = db.driverCompanyProfiles.find(item => item.driverId === req.params.id && item.tenantId === tenantId);
+  const file = profile?.files?.find((item: any) => item.id === req.params.fileId);
+  const validated = file ? validateUploadedFile(file) : null;
+  if (!file || !validated) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+  const bytes = Buffer.from(validated.dataUrl.split(',')[1] || '', 'base64');
+  res.setHeader('Content-Type', validated.mimeType);
+  res.setHeader('Content-Disposition', `attachment; filename="${validated.name.replace(/"/g, '')}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(bytes);
 });
 
 apiRouter.put('/drivers/:id', async (req: AuthenticatedRequest, res: Response) => {
@@ -4774,7 +4978,7 @@ apiRouter.post('/company-vehicles', async (req: AuthenticatedRequest, res: Respo
   if (!plate || !renavam || chassis.length < 5 || !body.brand || !body.model || !body.type || !body.bodyType) return res.status(400).json({ error: 'Placa, RENAVAM, chassi, tipo, carroceria, marca e modelo são obrigatórios.' });
   if (db.companyVehicles.some(vehicle => vehicle.tenantId === tenantId && (normalizePublicPlate(vehicle.plate) === plate || normalizePublicIdentity(vehicle.renavam) === renavam || (chassis && String(vehicle.chassis || '').trim().toUpperCase() === chassis)))) return res.status(409).json({ error: 'Esta empresa já possui veículo com esta placa, RENAVAM ou chassi.' });
   const now = new Date().toISOString();
-  const vehicle: CompanyVehicle = { id: `company-vehicle-${Date.now()}`, tenantId, type: body.type, brand: String(body.brand).trim(), model: String(body.model).trim(), year: Number(body.modelYear || body.year || new Date().getFullYear()), manufactureYear: Number(body.manufactureYear || body.year || new Date().getFullYear()), modelYear: Number(body.modelYear || body.year || new Date().getFullYear()), plate: String(body.plate).trim().toUpperCase(), renavam: String(body.renavam).trim(), chassis, capacityKg: Number(body.capacityKg || 0), bodyType: body.bodyType, color: String(body.color || '').trim(), fuelType: String(body.fuelType || '').trim().toUpperCase(), axleCount: Number(body.axleCount || 0), ownerName: String(body.ownerName || '').trim(), ownerCnpj: String(body.ownerCnpj || '').trim(), registrationState: String(body.registrationState || '').trim().toUpperCase(), crlvNumber: String(body.crlvNumber || '').trim(), insuranceValidUntil: String(body.insuranceValidUntil || '').trim(), status: 'ATIVO', notes: String(body.notes || '').trim(), createdAt: now, updatedAt: now };
+  const vehicle: CompanyVehicle = { id: `company-vehicle-${randomUUID()}`, tenantId, type: body.type, brand: String(body.brand).trim(), model: String(body.model).trim(), year: Number(body.modelYear || body.year || new Date().getFullYear()), manufactureYear: Number(body.manufactureYear || body.year || new Date().getFullYear()), modelYear: Number(body.modelYear || body.year || new Date().getFullYear()), plate: String(body.plate).trim().toUpperCase(), renavam: String(body.renavam).trim(), chassis, capacityKg: Number(body.capacityKg || 0), bodyType: body.bodyType, color: String(body.color || '').trim(), fuelType: String(body.fuelType || '').trim().toUpperCase(), axleCount: Number(body.axleCount || 0), ownerName: String(body.ownerName || '').trim(), ownerCnpj: String(body.ownerCnpj || '').trim(), registrationState: String(body.registrationState || '').trim().toUpperCase(), crlvNumber: String(body.crlvNumber || '').trim(), insuranceValidUntil: String(body.insuranceValidUntil || '').trim(), status: 'ATIVO', notes: String(body.notes || '').trim(), createdAt: now, updatedAt: now };
   db.companyVehicles.unshift(vehicle);
   db.addAuditLog({ ip: requestIp(req), tenantId, userId: req.user?.id || 'system', userName: req.user?.name || 'Sistema', userRole: req.user?.role || 'ADMIN', action: 'CRIAR_VEICULO_PROPRIO', entity: 'CompanyVehicle', entityId: vehicle.id, details: `Veículo próprio ${vehicle.plate} cadastrado para documentos e operações da empresa.` });
   await db.persistNow();
@@ -4948,7 +5152,7 @@ apiRouter.post('/freights', (req: AuthenticatedRequest, res: Response) => {
   const code = `FRT-2026-${String(nextSeq).padStart(4, '0')}`;
 
   const newFreight: Freight = {
-    id: `freight-${Date.now()}`,
+    id: `freight-${randomUUID()}`,
     code,
     tenantId: tenantId!,
     tenantName: tenant?.name || 'Transportadora',
@@ -5117,6 +5321,10 @@ apiRouter.put('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
       mapboxPlaceId: typeof incoming.mapboxPlaceId === 'string' ? incoming.mapboxPlaceId.trim().slice(0, 180) || undefined : current.mapboxPlaceId
     };
   };
+  if (body.customData !== undefined && body.customData && typeof body.customData === 'object' && !Array.isArray(body.customData)
+    && JSON.stringify(body.customData).length > 50000) {
+    return res.status(400).json({ error: 'Dados adicionais excedem o limite permitido.' });
+  }
   const updatedAt = new Date().toISOString();
   if (body.origin !== undefined) freight.origin = updateLocation(freight.origin, body.origin);
   if (body.destination !== undefined) freight.destination = updateLocation(freight.destination, body.destination);
@@ -5145,8 +5353,6 @@ apiRouter.put('/freights/:id', (req: AuthenticatedRequest, res: Response) => {
     notes: text(body.payment.notes, freight.payment.notes || '', 1000)
   };
   if (body.customData !== undefined && body.customData && typeof body.customData === 'object' && !Array.isArray(body.customData)) {
-    const serializedCustomData = JSON.stringify(body.customData);
-    if (serializedCustomData.length > 50000) return res.status(400).json({ error: 'Dados adicionais excedem o limite permitido.' });
     freight.customData = body.customData;
   }
   freight.operationType = nextOperationType;
@@ -5553,6 +5759,7 @@ function validateFormAnswers(form: FormDefinition, answers: unknown, isDraft: bo
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return 'Respostas inválidas.';
   const record = answers as Record<string, unknown>;
   if (JSON.stringify(record).length > 100000) return 'Respostas acima do limite permitido.';
+  if (containsUnsafeDataUrl(record)) return 'Arquivo não permitido. Envie apenas foto (JPG, PNG, WEBP ou GIF) ou PDF válido.';
   if (isDraft) return null;
   for (const field of form.fields) {
     const value = record[field.id] ?? record[field.name];
@@ -5566,6 +5773,8 @@ function validateFormAnswers(form: FormDefinition, answers: unknown, isDraft: bo
     if (field.type === 'time' && typeof value === 'string' && !/^\d{2}:\d{2}$/.test(value)) return `O horário informado em "${field.label}" é inválido.`;
     if (['text', 'textarea', 'cpf', 'cnpj', 'phone', 'email', 'date', 'time', 'select', 'radio', 'signature'].includes(field.type) && typeof value === 'string' && value.length > 10000) return `O campo "${field.label}" excede o limite permitido.`;
     if (['file', 'photo'].includes(field.type) && typeof value !== 'string' && !Array.isArray(value)) return `O arquivo informado em "${field.label}" é inválido.`;
+    if (field.type === 'photo' && typeof value === 'string' && value && !SAFE_IMAGE_DATA_URL.test(value.trim())) return `A foto informada em "${field.label}" é inválida.`;
+    if (field.type === 'signature' && typeof value === 'string' && value && value.trim().startsWith('data:') && !SAFE_IMAGE_DATA_URL.test(value.trim())) return `A assinatura informada em "${field.label}" é inválida.`;
     if (value !== undefined && FORM_OPTION_TYPES.has(field.type)) {
       const values = Array.isArray(value) ? value : [value];
       if (values.some(item => typeof item !== 'string' || !field.options?.includes(item))) return `A resposta do campo "${field.label}" é inválida.`;
@@ -5658,7 +5867,7 @@ apiRouter.post('/forms', (req: AuthenticatedRequest, res: Response) => {
   }
 
   const newForm: FormDefinition = {
-    id: `form-${Date.now()}`,
+    id: `form-${randomUUID()}`,
     tenantId: targetTenantId!,
     title: title.trim().slice(0, 160),
     description: typeof description === 'string' ? description.trim().slice(0, 1000) : '',
@@ -5697,7 +5906,7 @@ apiRouter.post('/forms/:id/copy', async (req: AuthenticatedRequest, res: Respons
   const now = new Date().toISOString();
   const copy: FormDefinition = {
     ...source,
-    id: `form-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `form-${randomUUID()}`,
     tenantId: targetTenantId,
     title: String(req.body?.title || `${source.title} (Cópia)`).trim().slice(0, 160),
     fields: source.fields.map((field, index) => ({ ...field, id: `field-${randomUUID().slice(0, 8)}`, order: index + 1 })),
@@ -5715,13 +5924,11 @@ apiRouter.put('/forms/:id', async (req: AuthenticatedRequest, res: Response) => 
   const form = db.forms.find(item => item.id === req.params.id);
   if (!form) return res.status(404).json({ error: 'Formulário não encontrado.' });
   if (req.user.role !== 'SUPER_ADMIN' && form.tenantId !== req.user.tenantId) return res.status(403).json({ error: 'Este formulário pertence a outra empresa.' });
+  const normalizedFields = req.body?.fields !== undefined ? normalizeFormFields(req.body.fields) : undefined;
+  if (req.body?.fields !== undefined && !normalizedFields) return res.status(400).json({ error: 'Campos inválidos. Revise nomes, tipos, opções e limites.' });
   if (typeof req.body?.title === 'string' && req.body.title.trim()) form.title = req.body.title.trim().slice(0, 160);
   if (typeof req.body?.description === 'string') form.description = req.body.description.trim().slice(0, 1000);
-  if (req.body?.fields !== undefined) {
-    const normalizedFields = normalizeFormFields(req.body.fields);
-    if (!normalizedFields) return res.status(400).json({ error: 'Campos inválidos. Revise nomes, tipos, opções e limites.' });
-    form.fields = normalizedFields;
-  }
+  if (normalizedFields) form.fields = normalizedFields;
   if (req.body?.category && ['CHECKLIST_COLETA', 'CHECKLIST_ENTREGA', 'COMPROVANTE_ENTREGA', 'AVALIACAO_MOTORISTA', 'CADASTRO_MOTORISTA', 'OCORRENCIA'].includes(req.body.category)) form.category = req.body.category;
   if (req.body?.triggerEvent && ['ANTES_COLETA', 'DURANTE_COLETA', 'EM_TRANSITO', 'NA_ENTREGA', 'FINALIZACAO', 'MANUAL'].includes(req.body.triggerEvent)) form.triggerEvent = req.body.triggerEvent;
   form.updatedAt = new Date().toISOString();
@@ -5822,7 +6029,7 @@ apiRouter.post('/forms/responses', async (req: AuthenticatedRequest, res: Respon
   }
 
   const newResponse: FormResponse = {
-    id: `resp-${Date.now()}`,
+    id: `resp-${randomUUID()}`,
     formId,
     formTitle: form.title,
     tenantId: form.tenantId,
@@ -5918,10 +6125,22 @@ function isPrivateOrLocalHostname(rawHostname: string): boolean {
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)) {
     const octets = hostname.split('.').map(Number);
     if (octets.some(octet => octet > 255)) return true;
-    const [first, second] = octets;
-    return first === 0 || first === 10 || first === 127 || (first === 169 && second === 254) || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+    const [first, second, third] = octets;
+    return first === 0 || first === 10 || first === 127
+      || (first === 100 && second >= 64 && second <= 127)
+      || (first === 169 && second === 254)
+      || (first === 172 && second >= 16 && second <= 31)
+      || (first === 192 && second === 168)
+      || (first === 192 && second === 0 && third === 0)
+      || first >= 224;
   }
-  if (hostname.includes(':')) return hostname === '::1' || hostname.startsWith('fc') || hostname.startsWith('fd') || hostname.startsWith('fe80') || hostname.startsWith('::ffff:127.') || hostname.startsWith('::ffff:10.') || hostname.startsWith('::ffff:192.168.');
+  if (hostname.includes(':')) {
+    if (hostname === '::1' || hostname === '::') return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(hostname) || /^fe[89ab][0-9a-f]:/.test(hostname) || hostname.startsWith('2001:db8:')) return true;
+    const mapped = hostname.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped) return isPrivateOrLocalHostname(mapped[1]);
+    return false;
+  }
   return false;
 }
 
@@ -6021,7 +6240,7 @@ async function sendToWhatsAppGateway(config: WhatsAppConfig, payload: {
   buttons?: Array<{ id: string; text: string }>;
 }): Promise<{ success: boolean; data?: any; message: string; rawResponse?: any }> {
   const cleanNumber = formatPhoneForWhatsApp(payload.number);
-  const extKey = payload.externalKey || `ext-${Date.now()}`;
+  const extKey = payload.externalKey || `ext-${randomUUID()}`;
 
   if (config.isActive === false) {
     return { success: false, message: 'A integração WhatsApp está desativada para esta empresa.' };
@@ -6471,7 +6690,7 @@ apiRouter.post('/integrations/whatsapp/test', async (req: AuthenticatedRequest, 
   const result = await sendToWhatsAppGateway(testConfig, {
     number: targetPhone,
     body: testMessage,
-    externalKey: `test-${Date.now()}`
+    externalKey: `test-${randomUUID()}`
   });
 
   const updated = updateWhatsAppConnectionState(tenantId, {
@@ -6488,7 +6707,7 @@ apiRouter.post('/integrations/whatsapp/test', async (req: AuthenticatedRequest, 
     userRole: req.user!.role,
     action: 'TESTE_WHATSAPP',
     entity: 'WhatsAppGateway',
-    entityId: `wa-test-${Date.now()}`,
+    entityId: `wa-test-${randomUUID()}`,
     details: `Teste de envio WhatsApp para número informado: ${result.success ? 'SUCESSO' : 'FALHA'}`
   });
 
@@ -6519,7 +6738,7 @@ apiRouter.post('/integrations/whatsapp/notify', async (req: AuthenticatedRequest
   const result = await sendToWhatsAppGateway(config, {
     number: cleanPhone,
     body: message,
-    externalKey: externalKey || (freightCode ? `freight-${freightCode}` : `notify-${Date.now()}`),
+    externalKey: externalKey || (freightCode ? `freight-${freightCode}` : `notify-${randomUUID()}`),
     mediaUrl,
     useButtonApi,
     buttons
@@ -6532,13 +6751,13 @@ apiRouter.post('/integrations/whatsapp/notify', async (req: AuthenticatedRequest
     userRole: req.user!.role,
     action: 'DISPARO_WHATSAPP',
     entity: 'WhatsAppNotification',
-    entityId: `wa-${Date.now()}`,
+    entityId: `wa-${randomUUID()}`,
     details: `Notificação Atendo CRM (${templateType || 'Geral'}) para o número informado: ${result.success ? 'SUCESSO' : 'FALHA'}`
   });
 
   res.json({
     success: result.success,
-    messageId: `wa-msg-${Date.now()}`,
+    messageId: `wa-msg-${randomUUID()}`,
     recipient: cleanPhone,
     status: result.success ? 'ENVIADO' : 'ERRO',
     sentAt: new Date().toISOString(),
@@ -6607,7 +6826,7 @@ apiRouter.post('/forms/send-dispatch', async (req: AuthenticatedRequest, res: Re
     emailStatus = 'ENVIADO';
     // Create system notification for email dispatch
     db.notifications.unshift({
-      id: `notif-email-${Date.now()}`,
+      id: `notif-email-${randomUUID()}`,
       tenantId,
       userId: req.user!.id,
       title: `📧 Comprovante de Checklist #${talaoNumber || '001'} Enviado por E-mail`,
@@ -6920,6 +7139,9 @@ apiRouter.post('/push/subscribe', async (req: AuthenticatedRequest, res: Respons
   if (endpointUrl.protocol !== 'https:' || endpoint.length > 2048 || !keys || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string' || keys.p256dh.length > 512 || keys.auth.length > 256 || !/^[A-Za-z0-9_-]+$/.test(keys.p256dh) || !/^[A-Za-z0-9_-]+$/.test(keys.auth)) {
     return res.status(400).json({ error: 'Subscription Web Push inválida.' });
   }
+  if (await hostResolvesToPrivateAddress(endpointUrl.hostname)) {
+    return res.status(400).json({ error: 'Subscription Web Push inválida.' });
+  }
 
   if (!(db as any).pushSubscriptions) {
     (db as any).pushSubscriptions = [];
@@ -7001,6 +7223,7 @@ apiRouter.put('/tenant/email-config', async (req: AuthenticatedRequest, res: Res
   const config: any = { host: String(body.host || current.host || '').trim(), port: Number(body.port || current.port || 587), user: String(body.user || current.user || '').trim(), password, senderEmail: String(body.senderEmail || current.senderEmail || '').trim(), testEmail: String(body.testEmail || current.testEmail || '').trim(), isActive: body.isActive === undefined ? current.isActive !== false : Boolean(body.isActive) };
   if (!config.host || !config.user || !config.password) return res.status(400).json({ error: 'Servidor, usuário e senha SMTP são obrigatórios.' });
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) return res.status(400).json({ error: 'Porta SMTP inválida.' });
+  if (await hostResolvesToPrivateAddress(config.host)) return res.status(400).json({ error: 'Servidor SMTP não pode apontar para rede local ou endereço privado.' });
   try { await db.persistTenantEmailSecret(req.user.tenantId, config); } catch (error: any) { return res.status(503).json({ error: error?.message || 'Não foi possível salvar o SMTP com segurança.' }); }
   db.tenantEmailConfigs.set(req.user.tenantId, config);
   await db.persistNow();
@@ -7021,6 +7244,15 @@ apiRouter.put('/saas/notification-templates/:id', async (req: AuthenticatedReque
   if (!template) return res.status(404).json({ error: 'Modelo de mensagem não encontrado.' });
   if (template.systemLocked || template.editable === false || template.eventKey === 'ERRO_SISTEMA') return res.status(403).json({ error: 'Mensagens de erro do sistema são protegidas e não podem ser editadas.' });
   const body = req.body || {};
+  const nextWhatsappBody = String(body.whatsappBody ?? template.whatsappBody).replace(/[<>]/g, '').trim().slice(0, 1000);
+  if (template.eventKey === LOGIN_OTP_EVENT_KEY) {
+    const referencedVariables = Array.from(nextWhatsappBody.matchAll(/\{([a-zA-Z0-9_]+)\}/g), match => match[1]);
+    const hasRequiredVariables = LOGIN_OTP_REQUIRED_VARIABLES.every(variable => referencedVariables.includes(variable));
+    const hasOnlyAllowedVariables = referencedVariables.every(variable => LOGIN_OTP_ALLOWED_VARIABLES.has(variable));
+    if (!nextWhatsappBody || nextWhatsappBody.length > 500 || !hasRequiredVariables || !hasOnlyAllowedVariables) {
+      return res.status(400).json({ error: 'O modelo de OTP deve conter {codigo} e {validadeMinutos} e usar apenas variáveis permitidas.' });
+    }
+  }
   template.label = String(body.label ?? template.label).trim().slice(0, 140);
   template.description = String(body.description ?? template.description).trim().slice(0, 500);
   template.enabled = body.enabled === undefined ? template.enabled : Boolean(body.enabled);
@@ -7031,14 +7263,7 @@ apiRouter.put('/saas/notification-templates/:id', async (req: AuthenticatedReque
   };
   template.emailSubject = String(body.emailSubject ?? template.emailSubject).replace(/[<>]/g, '').trim().slice(0, 240);
   template.emailBody = sanitizeServerHtml(String(body.emailBody ?? template.emailBody).slice(0, 5000));
-  const nextWhatsappBody = String(body.whatsappBody ?? template.whatsappBody).replace(/[<>]/g, '').trim().slice(0, 1000);
   if (template.eventKey === LOGIN_OTP_EVENT_KEY) {
-    const referencedVariables = Array.from(nextWhatsappBody.matchAll(/\{([a-zA-Z0-9_]+)\}/g), match => match[1]);
-    const hasRequiredVariables = LOGIN_OTP_REQUIRED_VARIABLES.every(variable => referencedVariables.includes(variable));
-    const hasOnlyAllowedVariables = referencedVariables.every(variable => LOGIN_OTP_ALLOWED_VARIABLES.has(variable));
-    if (!nextWhatsappBody || nextWhatsappBody.length > 500 || !hasRequiredVariables || !hasOnlyAllowedVariables) {
-      return res.status(400).json({ error: 'O modelo de OTP deve conter {codigo} e {validadeMinutos} e usar apenas variáveis permitidas.' });
-    }
     template.enabled = true;
     template.channels = { email: false, whatsapp: true, inApp: false };
   }
@@ -7565,6 +7790,9 @@ apiRouter.post('/saas/config', async (req: AuthenticatedRequest, res: Response) 
       return res.status(400).json({ error: error?.message || 'Alertas de backup inválidos.' });
     }
   }
+  if (emailConfig?.host && await hostResolvesToPrivateAddress(String(emailConfig.host))) {
+    return res.status(400).json({ error: 'Servidor SMTP não pode apontar para rede local ou endereço privado.' });
+  }
   db.saasGlobalConfig = {
     ...existing,
     ...newConfig,
@@ -7581,6 +7809,7 @@ apiRouter.post('/saas/config', async (req: AuthenticatedRequest, res: Response) 
     try {
       await db.persistMapboxSecret(mapboxConfig.apiKey);
     } catch (error: any) {
+      db.saasGlobalConfig = existing;
       return res.status(500).json({ error: error?.message || 'Não foi possível armazenar a configuração Mapbox com segurança.' });
     }
   }
@@ -7588,6 +7817,7 @@ apiRouter.post('/saas/config', async (req: AuthenticatedRequest, res: Response) 
     try {
       await db.persistEmailSecret(emailConfig);
     } catch (error: any) {
+      db.saasGlobalConfig = existing;
       return res.status(500).json({ error: 'Não foi possível armazenar a configuração SMTP com segurança.' });
     }
   }
@@ -7595,6 +7825,7 @@ apiRouter.post('/saas/config', async (req: AuthenticatedRequest, res: Response) 
     try {
       await db.persistAsaasSecret(asaasConfig);
     } catch (error: any) {
+      db.saasGlobalConfig = existing;
       return res.status(500).json({ error: 'Não foi possível armazenar a configuração Asaas com segurança.' });
     }
   }
@@ -7779,7 +8010,7 @@ const normalizeExpenseText = (value: unknown, max = 500): string => typeof value
 const normalizeExpenseItems = (raw: unknown, fallback: TripExpenseItem[] = []): TripExpenseItem[] => {
   if (!Array.isArray(raw)) return fallback;
   return raw.slice(0, 100).filter(item => item && typeof item === 'object' && !Array.isArray(item)).map((item: any, index) => ({
-    id: normalizeExpenseText(item.id, 100) || `item-${Date.now()}-${randomUUID().slice(0, 8)}-${index}`,
+    id: normalizeExpenseText(item.id, 100) || `item-${randomUUID()}`,
     category: normalizeExpenseText(item.category, 60) as TripExpenseItem['category'],
     date: normalizeExpenseText(item.date, 32),
     description: normalizeExpenseText(item.description, 500),
@@ -7796,8 +8027,8 @@ const normalizeExpenseItems = (raw: unknown, fallback: TripExpenseItem[] = []): 
     nightsCount: item.nightsCount === undefined ? undefined : Math.max(0, Number(item.nightsCount) || 0),
     transportOrigin: normalizeExpenseText(item.transportOrigin, 160),
     transportDestination: normalizeExpenseText(item.transportDestination, 160),
-    receiptPhotoUrl: typeof item.receiptPhotoUrl === 'string' && /^(?:https:\/\/|data:image\/)/i.test(item.receiptPhotoUrl) ? item.receiptPhotoUrl.slice(0, 200000) : undefined,
-    receiptPhotoUrls: Array.isArray(item.receiptPhotoUrls) ? item.receiptPhotoUrls.filter((url: unknown) => typeof url === 'string' && /^(?:https:\/\/|data:image\/)/i.test(url)).slice(0, 6).map((url: string) => url.slice(0, 200000)) : undefined,
+    receiptPhotoUrl: typeof item.receiptPhotoUrl === 'string' && /^(?:https:\/\/|data:image\/(?:png|jpeg|webp|gif);base64,)/i.test(item.receiptPhotoUrl) ? item.receiptPhotoUrl.slice(0, 200000) : undefined,
+    receiptPhotoUrls: Array.isArray(item.receiptPhotoUrls) ? item.receiptPhotoUrls.filter((url: unknown) => typeof url === 'string' && /^(?:https:\/\/|data:image\/(?:png|jpeg|webp|gif);base64,)/i.test(url)).slice(0, 6).map((url: string) => url.slice(0, 200000)) : undefined,
     notes: normalizeExpenseText(item.notes, 1000),
     createdAt: normalizeExpenseText(item.createdAt, 32) || new Date().toISOString()
   }));
@@ -7847,11 +8078,13 @@ apiRouter.post('/expenses', async (req: AuthenticatedRequest, res: Response) => 
   const balanceStatus = balanceAmount >= 0 ? 'A_DEVOLVER' : 'REEMBOLSO_A_RECEBER';
   const publicToken = !freight?.id ? randomBytes(24).toString('hex') : undefined;
   const publicCode = publicToken ? `PAC-${new Date().getFullYear()}-${randomInt(100000, 1000000)}` : undefined;
+  const publicExpiresAt = publicToken ? new Date(Date.now() + PUBLIC_EXPENSE_EXPIRY_MS).toISOString() : undefined;
 
   const newReport: TripExpenseReport = {
-    id: `exp-${Date.now()}-${randomUUID().slice(0, 8)}`,
+    id: `exp-${randomUUID()}`,
     publicCode,
     publicToken,
+    publicExpiresAt,
     tenantId: assignedTenantId,
     freightId: freight?.id,
     freightCode: freight?.code,
@@ -7963,10 +8196,14 @@ apiRouter.put('/expenses/:id', async (req: AuthenticatedRequest, res: Response) 
   const nextStandalone = !requestedFreightId;
   const publicToken = nextStandalone ? (existing.publicToken || randomBytes(24).toString('hex')) : undefined;
   const publicCode = nextStandalone ? (existing.publicCode || `PAC-${new Date().getFullYear()}-${randomInt(100000, 1000000)}`) : undefined;
+  const publicExpiresAt = nextStandalone
+    ? ((existing as any).publicExpiresAt || new Date(publicExpenseExpiresAt(existing) || Date.now() + PUBLIC_EXPENSE_EXPIRY_MS).toISOString())
+    : undefined;
   const updatedReport: TripExpenseReport = {
     id: existing.id,
     publicCode,
     publicToken,
+    publicExpiresAt,
     tenantId: requestedTenantIdForUpdate,
     freightId: requestedFreightId || undefined,
     freightCode: linkedFreight?.code || (requestedFreightId ? existing.freightCode : undefined),
@@ -8005,6 +8242,7 @@ apiRouter.put('/expenses/:id', async (req: AuthenticatedRequest, res: Response) 
 
   if (requestedStatus === 'APROVADO' && existing.status !== 'APROVADO') {
     updatedReport.approvedAt = new Date().toISOString();
+    if (updatedReport.publicToken) updatedReport.publicExpiresAt = new Date(Date.now() + PUBLIC_EXPENSE_EXPIRY_MS).toISOString();
     updatedReport.reviewedBy = req.user?.name || 'Administrador';
     updatedReport.reviewedAt = new Date().toISOString();
   }
@@ -8119,6 +8357,9 @@ apiRouter.post('/integrations/email/test', async (req: AuthenticatedRequest, res
 
   if (!host || !Number.isInteger(port) || ![25, 465, 587, 2525].includes(port) || !user || !senderEmail || !testEmail || isPrivateOrLocalHostname(host) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(senderEmail) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(testEmail)) {
     return res.status(400).json({ success: false, message: 'Host, porta ou e-mails inválidos para teste SMTP.' });
+  }
+  if (await hostResolvesToPrivateAddress(host)) {
+    return res.status(400).json({ success: false, message: 'Host SMTP não pode apontar para rede local ou endereço privado.' });
   }
 
   try {

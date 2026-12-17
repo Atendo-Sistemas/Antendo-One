@@ -23,7 +23,7 @@ assert.match(middleware, /foundUser\.status === 'BLOQUEADO'/, 'Middleware deve b
 const login = section(api, "apiRouter.post('/auth/login'", "apiRouter.post('/auth/refresh'");
 assert.match(login, /targetUser\.status === 'BLOQUEADO'/, 'Login por senha deve barrar usuário bloqueado.');
 const requestOtp = section(api, "apiRouter.post('/auth/request-otp'", '// Verify WhatsApp OTP');
-assert.match(requestOtp, /targetUser\.status === 'BLOQUEADO'/, 'Pedido de OTP deve barrar usuário bloqueado.');
+assert.match(requestOtp, /targetUser\.status !== 'ATIVO'/, 'Pedido de OTP deve barrar bloqueado/pendente com resposta genérica (PR2).');
 const verifyOtp = section(api, "apiRouter.post('/auth/verify-otp'", 'interface AtendoProvisionResult');
 assert.match(verifyOtp, /targetUser\.status === 'BLOQUEADO'/, 'Verificação de OTP deve barrar usuário bloqueado.');
 

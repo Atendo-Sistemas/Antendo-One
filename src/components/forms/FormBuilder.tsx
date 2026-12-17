@@ -78,7 +78,7 @@ export const FormBuilder: React.FC = () => {
 
   const handleAddField = (type: FormFieldType) => {
     const newField: FormField = {
-      id: `f_${Date.now()}`,
+      id: `f_${crypto.randomUUID()}`,
       name: `campo_${fields.length + 1}`,
       label: type === 'photo' ? 'Foto comprobatória' : type === 'signature' ? 'Assinatura digital do recebedor' : `Novo campo ${fields.length + 1}`,
       type,
