@@ -726,7 +726,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={newLiters}
                             onChange={e => setNewLiters(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
 
                         <div>
@@ -740,7 +740,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={newPricePerLiter}
                             onChange={e => setNewPricePerLiter(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           autoComplete="postal-code" inputMode="decimal" />
                         </div>
 
                         <div>
@@ -753,7 +753,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={newOdometerKm}
                             onChange={e => setNewOdometerKm(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                       </div>
 
@@ -770,7 +770,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={newArlaLiters}
                             onChange={e => setNewArlaLiters(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                         <div>
                           <label className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 block mb-1">
@@ -783,7 +783,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={newArlaAmount}
                             onChange={e => setNewArlaAmount(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                       </div>
                     </div>
@@ -802,7 +802,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                           value={newNightsCount}
                           onChange={e => setNewNightsCount(e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full text-xs p-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                        />
+                         inputMode="decimal" />
                       </div>
                       <div>
                         <label className="text-[11px] font-bold text-indigo-900 dark:text-indigo-300 block mb-1">
@@ -864,7 +864,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                           value={newAmount}
                           onChange={e => setNewAmount(e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full text-xs p-2 pl-8 font-bold text-rose-600 dark:text-rose-400 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-                        />
+                         inputMode="decimal" />
                       </div>
                     </div>
 
@@ -1185,7 +1185,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                         required={fVehiclePlate.required}
                         onChange={e => setVehiclePlate(e.target.value.toUpperCase())}
                         className="w-full text-xs p-2 uppercase font-bold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                      />
+                       autoCapitalize="characters" />
                     </div>
                   )}
 
@@ -1275,7 +1275,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                         value={initialKm}
                         onChange={e => setInitialKm(e.target.value === '' ? '' : Number(e.target.value))}
                         className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
-                      />
+                       inputMode="decimal" />
                     </div>
                   )}
                   {fFinalKm.enabled && (
@@ -1290,7 +1290,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                         value={finalKm}
                         onChange={e => setFinalKm(e.target.value === '' ? '' : Number(e.target.value))}
                         className="w-full text-xs p-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
-                      />
+                       inputMode="decimal" />
                     </div>
                   )}
 
@@ -1367,7 +1367,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             value={advanceAmount}
                             onChange={e => setAdvanceAmount(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-sm font-extrabold p-2 pl-9 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                          />
+                           inputMode="decimal" />
                         </div>
                         <span className="text-[10px] text-slate-500 mt-1 block">
                           Valor depositado ou adiantado no início da viagem para custos operacionais.
@@ -1392,7 +1392,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                             onChange={e => setDriverLaborAmount(e.target.value === '' ? '' : Number(e.target.value))}
                             disabled={!!selectedFreightId}
                             className={`w-full text-sm font-extrabold p-2 pl-9 rounded-xl border ${selectedFreightId ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 cursor-not-allowed' : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white'}`}
-                          />
+                           inputMode="decimal" />
                         </div>
                         <span className="text-[10px] text-slate-500 mt-1 block">
                           {selectedFreightId ? 'Valor vinculado automaticamente ao frete selecionado.' : 'Valor total cobrado pelo serviço do motorista (Km Rodado).'}

@@ -532,7 +532,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
         {isSuperAdmin && (
           <label htmlFor="frete-campo-36" className="block space-y-1.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
             <span className="font-bold text-amber-900 dark:text-amber-200">Empresa do frete *</span>
-            <select id="frete-campo-36" value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white">
+            <select id="frete-campo-36" value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white" autoCapitalize="characters">
               <option value="">Selecione a empresa responsável</option>
               {availableTenants.filter(item => item.status !== 'BLOQUEADA').map(item => <option key={item.id} value={item.id}>{item.name} — {item.cnpj}</option>)}
             </select>
@@ -637,7 +637,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                       onChange={e => { setOriginState(e.target.value.toUpperCase()); setOriginCoordinates({}); setRouteDistanceKm(null); setRouteGeometry(null); }}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium uppercase"
                       placeholder={fOriginState.placeholder}
-                    />
+                     autoCapitalize="characters" />
                   </div>
                 )}
               </div>
@@ -744,7 +744,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                       onChange={e => { setDestState(e.target.value.toUpperCase()); setDestinationCoordinates({}); setRouteDistanceKm(null); setRouteGeometry(null); }}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium uppercase"
                       placeholder={fDestState.placeholder}
-                    />
+                     autoCapitalize="characters" />
                   </div>
                 )}
               </div>
@@ -884,7 +884,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     onChange={e => setWeightKg(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium"
                     placeholder={fWeight.placeholder}
-                  />
+                   inputMode="decimal" />
                 </div>
               )}
               {!isVehicleCargo && fVolumes.enabled && (
@@ -899,7 +899,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     onChange={e => setVolumeCount(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium"
                     placeholder={fVolumes.placeholder}
-                  />
+                   inputMode="decimal" />
                 </div>
               )}
               {!isVehicleCargo && fVehicleType.enabled && (
@@ -1062,7 +1062,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                       onChange={e => setPlatesStatus(e.target.value.toUpperCase())}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                       placeholder="Ex: S/ PLACA"
-                    />
+                     autoCapitalize="characters" />
                   </div>
                 </div>
               </div>
@@ -1089,7 +1089,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     onChange={e => setPrice(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-900 border-2 border-emerald-400 dark:border-emerald-600 rounded-lg text-sm font-extrabold text-emerald-700 dark:text-emerald-300"
                     placeholder={fValue.placeholder}
-                  />
+                   inputMode="decimal" />
                 </div>
               )}
               {fValue.enabled && operationType === 'LOGISTICA_VEICULOS' && (
@@ -1109,7 +1109,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                       }}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border-2 border-blue-400 dark:border-blue-600 rounded-lg text-sm font-extrabold text-blue-700 dark:text-blue-300"
                       placeholder="Ex: 2500.00"
-                    />
+                     inputMode="decimal" />
                   </div>
                   <div>
                     <label htmlFor="frete-campo-3" className="text-[11px] font-bold text-orange-900 dark:text-orange-200 block mb-1">
@@ -1123,7 +1123,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                       onChange={e => setDriverCost(e.target.value)}
                       className="w-full px-3 py-2 bg-white dark:bg-slate-900 border-2 border-orange-400 dark:border-orange-600 rounded-lg text-sm font-extrabold text-orange-700 dark:text-orange-300"
                       placeholder="Ex: 1200.00"
-                    />
+                     inputMode="decimal" />
                   </div>
                 </div>
               )}

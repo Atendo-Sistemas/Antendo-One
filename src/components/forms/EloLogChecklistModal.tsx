@@ -966,7 +966,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto" role="dialog" aria-modal="true">
+    <div className="elo-dense fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto" role="dialog" aria-modal="true">
       <div className="bg-white text-slate-900 rounded-2xl max-w-4xl w-full my-auto max-h-[96vh] flex flex-col shadow-2xl border border-slate-300 overflow-hidden relative">
         
         {/* Hidden File Input for Mobile / Fallback Camera */}
@@ -1100,7 +1100,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     onChange={e => setWhatsAppRecipient(e.target.value)}
                     placeholder="Ex: telefone com DDD"
                     className="bg-transparent text-white w-full focus:outline-hidden text-xs"
-                  />
+                   autoComplete="tel" inputMode="tel" />
                 </div>
               </div>
 
@@ -1113,7 +1113,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     onChange={e => setWhatsAppMessage(e.target.value)}
                     placeholder="Mensagem do comprovante..."
                     className="bg-emerald-900/50 border border-emerald-700 text-white px-2.5 py-1.5 rounded w-full focus:outline-hidden text-xs truncate"
-                  />
+                   autoComplete="tel" inputMode="tel" />
                   <a
                     href={`https://api.whatsapp.com/send?phone=${whatsAppRecipient.replace(/\D/g, '')}&text=${encodeURIComponent(whatsAppMessage)}`}
                     target="_blank"
@@ -1262,7 +1262,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     onChange={e => { setIsDirty(true); setClienteEmail(e.target.value); }}
                     placeholder="cliente@empresa.com.br"
                     className="w-full px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-900 focus:border-slate-800 focus:outline-hidden disabled:bg-slate-100"
-                  />
+                   autoComplete="email" inputMode="email" />
                 </div>
 
                 <div>
@@ -1277,7 +1277,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     onChange={e => { setIsDirty(true); setClienteTelefone(e.target.value); }}
                     placeholder="(00) 00000-0000"
                     className="w-full px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-900 focus:border-slate-800 focus:outline-hidden disabled:bg-slate-100"
-                  />
+                   autoComplete="tel" inputMode="tel" />
                 </div>
               </div>
 
@@ -1333,7 +1333,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setOrigemTelefone(e.target.value); }}
                       placeholder="(17) 99999-0000"
                       className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="tel" inputMode="tel" />
                   </div>
                 </div>
               </div>
@@ -1390,7 +1390,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setDestinoTelefone(e.target.value); }}
                       placeholder="(11) 98888-0000"
                       className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="tel" inputMode="tel" />
                   </div>
                 </div>
               </div>
@@ -1460,7 +1460,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     onChange={e => { setIsDirty(true); setPlacaVeiculo(e.target.value.toUpperCase()); }}
                     placeholder="ABC-1234"
                     className="w-full px-2 py-1 border border-slate-300 rounded font-mono font-bold text-slate-900 text-xs uppercase disabled:bg-slate-100"
-                  />
+                   autoCapitalize="characters" />
                 </div>
 
                 <div>
@@ -1866,7 +1866,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setOrigemCpf(e.target.value); }}
                       placeholder="000.000.000-00"
                       className="w-full px-2 py-1 border border-slate-300 rounded font-mono disabled:bg-slate-100"
-                    />
+                     inputMode="numeric" />
                   </div>
                 </div>
 
@@ -1880,7 +1880,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setOrigemEmail(e.target.value); }}
                       placeholder="origem@empresa.com"
                       className="w-full px-2 py-1 border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="email" inputMode="email" />
                   </div>
                   <div>
                     <label className="font-bold text-slate-700 text-[11px]">Telefone / WhatsApp:</label>
@@ -1891,7 +1891,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setOrigemTelefone(e.target.value); }}
                       placeholder="(17) 99999-0000"
                       className="w-full px-2 py-1 border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="tel" inputMode="tel" />
                   </div>
                 </div>
 
@@ -1982,7 +1982,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setDestinoCpf(e.target.value); }}
                       placeholder="000.000.000-00"
                       className="w-full px-2 py-1 border border-slate-300 rounded font-mono disabled:bg-slate-100"
-                    />
+                     inputMode="numeric" />
                   </div>
                 </div>
 
@@ -1996,7 +1996,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setDestinoEmail(e.target.value); }}
                       placeholder="recebedor@destino.com"
                       className="w-full px-2 py-1 border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="email" inputMode="email" />
                   </div>
                   <div>
                     <label className="font-bold text-slate-700 text-[11px]">Telefone / WhatsApp:</label>
@@ -2007,7 +2007,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                       onChange={e => { setIsDirty(true); setDestinoTelefone(e.target.value); }}
                       placeholder="(11) 98888-0000"
                       className="w-full px-2 py-1 border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                    />
+                     autoComplete="tel" inputMode="tel" />
                   </div>
                 </div>
 
@@ -2092,7 +2092,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                   onChange={e => { setIsDirty(true); setCondutorTelefone(e.target.value); }}
                   placeholder="(17) 99999-0000"
                   className="w-36 px-2 py-1 bg-white border border-slate-300 rounded text-xs disabled:bg-slate-100"
-                />
+                 autoComplete="tel" inputMode="tel" />
               </div>
             </div>
 

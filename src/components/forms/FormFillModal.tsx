@@ -290,7 +290,7 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
                   maxLength={field.type === 'textarea' ? 5000 : 500}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                   placeholder={field.placeholder || 'Preencha o campo...'}
-                />
+                 autoComplete="email" inputMode="tel" />
               )}
             </div>
           ))}
