@@ -1,10 +1,10 @@
-const CACHE_NAME = 'atendo-one-v1.8.83';
+const CACHE_NAME = 'atendo-one-v1.8.84';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => Promise.all(
-      ['/', '/login', '/manifest.json'].map(resource =>
+      ['/', '/login', '/manifest.json', '/offline.html', '/icons/atendo-one-192.png', '/icons/atendo-one-512.png', '/apple-icon.png'].map(resource =>
         fetch(resource).then(response => {
           if (!response.ok) throw new Error(`Falha ao armazenar ${resource}: ${response.status}`);
           return cache.put(resource, response);
@@ -35,7 +35,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(request)
         .then(response => { const copy = response.clone(); void caches.open(CACHE_NAME).then(cache => cache.put(cacheKey, copy)); return response; })
-        .catch(() => caches.match(cacheKey).then(cached => cached || caches.match('/login')))
+        .catch(() => caches.match(cacheKey).then(cached => cached || caches.match('/offline.html')))
     );
     return;
   }

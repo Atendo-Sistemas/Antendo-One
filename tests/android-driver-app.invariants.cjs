@@ -8,7 +8,8 @@ const pkg = JSON.parse(read('package.json'));
 assert.equal(cap.appId, 'br.com.atendo.one.motorista');
 assert.equal(cap.webDir, 'dist');
 assert.equal(cap.server.androidScheme, 'https');
-assert.ok(pkg.scripts['cap:sync'] && pkg.scripts['android:build']);
+// Decisão do dono (2026-12-17): PWA para Android e iOS; scripts Capacitor mortos removidos.
+assert.ok(!pkg.scripts['cap:sync'] && !pkg.scripts['android:build'], 'dead Capacitor scripts must stay removed (PWA decision)');
 assert.match(api, /kind: tokenKind/, 'push-token must store expo and fcm kinds');
 assert.match(api, /fcm\.googleapis\.com\/v1\/projects/, 'FCM HTTP v1 delivery must exist');
 assert.match(api, /apiRouter\.post\('\/mobile\/push-token'[\s\S]{0,300}role !== 'MOTORISTA' \|\| isTestOrDemoUser/, 'push-token must be real drivers only');
