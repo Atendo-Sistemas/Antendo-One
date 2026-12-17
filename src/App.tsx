@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SaaSProvider, useSaaS } from './context/SaaSContext';
 import { Navbar } from './components/layout/Navbar';
@@ -54,6 +54,8 @@ const AppContent: React.FC = () => {
   const { config } = useSaaS();
   const [activeTab, setActiveTab] = useState<string>('freights');
   const [publicTrackingFreight, setPublicTrackingFreight] = useState<Freight | null>(null);
+  const [publicTrackingError, setPublicTrackingError] = useState(false);
+  const publicTrackingLoadedRef = useRef(false);
   const [notificationContext, setNotificationContext] = useState<{ type: string; freightId?: string; message: string; title: string } | null>(null);
 
   useEffect(() => {
@@ -67,11 +69,17 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const trackingCode = params.get('rastreio')?.trim();
-    if (!trackingCode || trackingCode.length > 100) return;
+    if (!trackingCode) return;
+    if (trackingCode.length > 100) { setPublicTrackingError(true); return; }
     let cancelled = false;
     const loadTracking = () => api.getPublicTracking(trackingCode)
-      .then(freight => { if (!cancelled) setPublicTrackingFreight(freight); })
-      .catch(() => { if (!cancelled) setPublicTrackingFreight(null); });
+      .then(freight => { if (!cancelled) { publicTrackingLoadedRef.current = true; setPublicTrackingError(false); setPublicTrackingFreight(freight); } })
+      .catch(() => {
+        if (cancelled) return;
+        // Link inválido/expirado não cai na home em silêncio. Se o rastreio já
+        // estava aberto, uma falha de atualização não fecha o modal.
+        if (!publicTrackingLoadedRef.current) { setPublicTrackingFreight(null); setPublicTrackingError(true); }
+      });
     void loadTracking();
     const intervalId = window.setInterval(loadTracking, 15000);
     return () => { cancelled = true; window.clearInterval(intervalId); };
@@ -155,6 +163,20 @@ const AppContent: React.FC = () => {
     }
   };
 
+  const dismissPublicTrackingError = () => {
+    setPublicTrackingError(false);
+    window.history.replaceState({}, '', window.location.pathname);
+  };
+  const publicTrackingErrorNotice = publicTrackingError ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="alertdialog" aria-modal="true" aria-labelledby="tracking-error-title">
+      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <h2 id="tracking-error-title" className="text-lg font-black text-slate-900 dark:text-white">Link de rastreamento inválido ou expirado</h2>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Não foi possível abrir o rastreamento deste link. Confira se o endereço foi copiado por completo ou peça um novo link de acompanhamento para a empresa responsável pelo frete.</p>
+        <button type="button" onClick={dismissPublicTrackingError} className="mt-5 min-h-11 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Entendi</button>
+      </div>
+    </div>
+  ) : null;
+
   const publicPath = typeof window !== 'undefined' ? window.location.pathname : '';
   const publicExpenseMatch = publicPath.match(/^\/prestacao\/([a-f0-9]{32,64})$/i);
   if (publicExpenseMatch) return <PublicExpensePage token={publicExpenseMatch[1]} />;
@@ -172,7 +194,8 @@ const AppContent: React.FC = () => {
   if (!user) {
     return (
       <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
-        <PermissionsRequestModal />
+        {/* Visitante deslogado não recebe pedido de câmera/GPS: o modal de
+            permissões só aparece para usuário logado (ramo abaixo). */}
         <GuestInstitutionalPage initialTab={typeof window !== 'undefined' && window.location.pathname === '/login' ? 'login' : undefined} onLoginSuccess={() => setActiveTab('freights')} onDemoStart={startDemoSession} />
         {publicTrackingFreight && (
           <Suspense fallback={null}>
@@ -185,6 +208,7 @@ const AppContent: React.FC = () => {
             />
           </Suspense>
         )}
+        {publicTrackingErrorNotice}
       </div>
     );
   }
@@ -285,6 +309,8 @@ const AppContent: React.FC = () => {
           />
         </Suspense>
       )}
+
+      {publicTrackingErrorNotice}
 
       {notificationContext && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">

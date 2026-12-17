@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { TripExpenseReport, User, Tenant, TenantReportTemplate } from '../../types';
-import { api } from '../../services/api';
+import { api, userFacingError } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { TripExpenseModal } from './TripExpenseModal';
 import { generateExpenseReportPdf, CATEGORY_LABELS } from '../../utils/expensePdfGenerator';
@@ -37,6 +37,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
   const { config } = useSaaS();
   const [reports, setReports] = useState<TripExpenseReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   
@@ -69,8 +70,10 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
     try {
       const data = await api.getTripExpenses();
       setReports(data);
+      setLoadError('');
     } catch (err) {
       console.error('Erro ao carregar prestações de contas:', err);
+      setLoadError(userFacingError(err, 'Não foi possível carregar as prestações de contas.'));
     } finally {
       setLoading(false);
     }
@@ -273,6 +276,13 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
         </div>
       </div>
 
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300">
+          <span>Não foi possível carregar as prestações de contas. {loadError}</span>
+          <button type="button" onClick={() => void loadReports()} disabled={loading} className="min-h-11 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer">{loading ? 'Carregando...' : 'Tentar de novo'}</button>
+        </div>
+      )}
+
       {/* Reports Table / Card List */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         {loading ? (
@@ -285,7 +295,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
               <Receipt className="w-6 h-6" />
             </div>
             <p className="text-slate-500 dark:text-slate-400 text-xs font-semibold">
-              Nenhuma prestação de contas encontrada com os filtros selecionados.
+              {loadError && reports.length === 0 ? 'As prestações de contas não puderam ser carregadas. Use o botão “Tentar de novo” acima.' : 'Nenhuma prestação de contas encontrada com os filtros selecionados.'}
             </p>
             <button
               type="button"

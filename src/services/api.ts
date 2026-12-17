@@ -26,7 +26,7 @@ export const userFacingError = (error: unknown, fallback = 'Não foi possível c
   if (!message) return fallback;
   if (/rota não encontrada|route not found|endpoint|cannot (get|post|put|delete)\s+\//i.test(message)) return fallback;
   if (/cnpj\.?\s*ws|serviço de consulta cadastral|consulta cadastral indisponível/i.test(message)) return 'Não foi possível consultar os dados públicos do CNPJ no momento.';
-  if (/failed to fetch|network|fetch failed|econn|etimedout|enotfound|networkerror/i.test(message)) return 'Não foi possível conectar ao serviço. Verifique sua conexão e tente novamente.';
+  if (/failed to fetch|load failed|network|fetch failed|econn|etimedout|enotfound|networkerror/i.test(message)) return 'Sem conexão com o servidor. Verifique sua internet e tente de novo.';
   if (/\b(?:http|sql|postgres|docker|stack|token|secret|api key|apikey|internal server)\b|\/api\//i.test(message)) return fallback;
   return message.length > 220 ? fallback : message;
 };
@@ -89,13 +89,25 @@ export const setSimulatedOffline = (offline: boolean) => {
   window.dispatchEvent(new Event('elolog_offline_queue_changed'));
 };
 
+// fetch que falha (sem rede/DNS) não pode vazar "Failed to fetch" para a tela:
+// vira a mensagem amigável do userFacingError. AbortError é preservado para
+// quem cancela a requisição de propósito (ex.: geocodificação).
+async function fetchOrFriendlyError(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    throw new Error(userFacingError(err, 'Sem conexão com o servidor. Verifique sua internet e tente de novo.'));
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}, allowRefresh = true): Promise<T> {
   const headers = new Headers(options.headers || {});
   headers.set('Content-Type', 'application/json');
   const method = String(options.method || 'GET').toUpperCase();
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-CSRF-Token', getCsrfToken());
 
-  const res = await fetch(`/api${endpoint}`, {
+  const res = await fetchOrFriendlyError(`/api${endpoint}`, {
     ...options,
     credentials: 'include',
     headers
@@ -130,7 +142,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}, allowRefr
 }
 
 async function publicRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api${endpoint}`, { ...options, credentials: 'omit', headers: { Accept: 'application/json', ...(options.headers || {}) } });
+  const res = await fetchOrFriendlyError(`/api${endpoint}`, { ...options, credentials: 'omit', headers: { Accept: 'application/json', ...(options.headers || {}) } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const error = new Error(userFacingError(data.message || data.error, 'Não foi possível carregar o conteúdo solicitado.')) as Error & { status?: number };

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, UserRole, UserStatus } from '../../types';
-import { api } from '../../services/api';
+import { api, userFacingError } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { useAuth } from '../../context/AuthContext';
 import { RoleBadge } from '../common/Badge';
@@ -33,6 +33,7 @@ export const UserManager: React.FC = () => {
   const canAssignSaasAdmin = user?.role === 'SUPER_ADMIN';
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
 
@@ -105,8 +106,10 @@ export const UserManager: React.FC = () => {
       setLoading(true);
       const list = await api.getUsers();
       setUsers(list);
+      setLoadError('');
     } catch (err) {
       console.error('Erro ao carregar usuários:', err);
+      setLoadError(userFacingError(err, 'Não foi possível carregar os usuários.'));
     } finally {
       setLoading(false);
     }
@@ -181,7 +184,9 @@ export const UserManager: React.FC = () => {
       window.setTimeout(() => setFeedbackMessage(null), 4200);
       return;
     }
+    if (isSaving) return;
     try {
+      setIsSaving(true);
       const created = await api.createUser({
         name,
         email,
@@ -198,6 +203,8 @@ export const UserManager: React.FC = () => {
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
       alert(err.message || 'Erro ao adicionar usuário');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -362,6 +369,13 @@ export const UserManager: React.FC = () => {
         </div>
       )}
 
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300">
+          <span>Não foi possível carregar os usuários. {loadError}</span>
+          <button type="button" onClick={() => void loadUsers()} disabled={loading} className="min-h-11 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer">{loading ? 'Carregando...' : 'Tentar de novo'}</button>
+        </div>
+      )}
+
       {/* Quick Stats Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -445,7 +459,7 @@ export const UserManager: React.FC = () => {
               ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    Nenhum usuário encontrado com os filtros selecionados.
+                    {loadError && users.length === 0 ? 'Os usuários não puderam ser carregados. Use o botão “Tentar de novo” acima.' : 'Nenhum usuário encontrado com os filtros selecionados.'}
                   </td>
                 </tr>
               ) : (
@@ -763,10 +777,20 @@ export const UserManager: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5"
+                  disabled={isSaving}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>Cadastrar Acesso</span>
+                  {isSaving ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Cadastrando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Cadastrar Acesso</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

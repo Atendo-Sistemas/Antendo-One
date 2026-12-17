@@ -113,8 +113,8 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
       `📍 *Origem:* ${originName}\n` +
       `🏁 *Destino:* ${destName}\n` +
       `🚛 *Veículo:* ${freight.assignedVehiclePlate || 'N/I'} (${freight.assignedDriverName || 'Motorista'})\n` +
-      `📊 *Progresso da Viagem:* ${progressPercent}%\n` +
-      `⏱️ *Previsão Restante:* ~${etaFormatted} (${kmRemaining} km restantes)\n\n` +
+      `📊 *Progresso da Viagem (estimativa):* ${progressPercent}%\n` +
+      `⏱️ *Previsão Restante (estimativa):* ~${etaFormatted} (${kmRemaining} km restantes)\n\n` +
       `🔗 *Acompanhe ao vivo:* ${window.location.origin}/?rastreio=${encodeURIComponent(trackingToken)}`;
     
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
@@ -145,8 +145,10 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
+            aria-label="Fechar rastreamento"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -185,7 +187,7 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
                 originCoords={originCoords}
                 destCoords={destCoords}
                 currentCoords={currentCoords}
-                vehiclePlate={freight.assignedVehiclePlate || 'ABC-1234'}
+                vehiclePlate={freight.assignedVehiclePlate || 'Placa não informada'}
                 driverName={freight.assignedDriverName || 'Motorista'}
                 routeGeometry={freight.routeGeometry || null}
                 />
@@ -195,7 +197,7 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
                 originCoords={originCoords}
                 destCoords={destCoords}
                 currentCoords={currentCoords}
-                vehiclePlate={freight.assignedVehiclePlate || 'ABC-1234'}
+                vehiclePlate={freight.assignedVehiclePlate || 'Placa não informada'}
                 driverName={freight.assignedDriverName || 'Motorista'}
               />
               );
@@ -206,15 +208,15 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
           {/* Stats Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 bg-slate-950/60 rounded-2xl border border-slate-800">
-              <span className="text-[10px] uppercase font-bold text-slate-500 block">Distância Percorrida</span>
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Distância Percorrida (estimativa)</span>
               <p className="text-lg font-black text-white mt-0.5">{kmTraveled} km</p>
-              <p className="text-[11px] text-slate-400">{progressPercent}% concluído</p>
+              <p className="text-[11px] text-slate-400">{progressPercent}% concluído (estimativa)</p>
             </div>
 
             <div className="p-3.5 bg-slate-950/60 rounded-2xl border border-slate-800">
-              <span className="text-[10px] uppercase font-bold text-slate-500 block">Distância Restante</span>
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Distância Restante (estimativa)</span>
               <p className="text-lg font-black text-amber-400 mt-0.5">{kmRemaining} km</p>
-              <p className="text-[11px] text-slate-400">Previsão: {etaFormatted}</p>
+              <p className="text-[11px] text-slate-400">Previsão de chegada: ~{etaFormatted} (estimativa)</p>
             </div>
 
             <div className="p-3.5 bg-slate-950/60 rounded-2xl border border-slate-800">
@@ -263,7 +265,9 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
         {/* Footer */}
         <div className="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
           <span className="text-xs text-slate-500">
-            Última atualização de satélite: {new Date().toLocaleTimeString('pt-BR')}
+            {lastLiveAt && !Number.isNaN(new Date(lastLiveAt).getTime())
+              ? `Última atualização de localização: ${new Date(lastLiveAt).toLocaleString('pt-BR')}`
+              : 'Aguardando a primeira atualização de localização.'}
           </span>
 
           <button

@@ -20,6 +20,7 @@ export const BudgetManager: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState('');
   const [cnpjLoading, setCnpjLoading] = useState(false);
   const [routeLoading, setRouteLoading] = useState(false);
   const [tenants, setTenants] = useState<any[]>([]);
@@ -54,14 +55,17 @@ export const BudgetManager: React.FC = () => {
   }, [draft]);
 
   const save = async () => {
+    if (saving) return;
     setSaving(true);
     setError('');
+    setSuccess('');
     try {
       const payload = { ...draft, ...(isSuperAdmin ? { tenantId: selectedTenantId } : {}), totalValue: preview.total };
       const item = selected ? await budgetApi.update(selected.id, payload) : await budgetApi.create(payload);
       setSelected(item);
       setDraft(item);
       await refresh();
+      setSuccess('Orçamento salvo com sucesso.');
     } catch (e: any) { setError(e.message); }
     finally { setSaving(false); }
   };
@@ -276,12 +280,13 @@ export const BudgetManager: React.FC = () => {
           <p className="text-xs font-black uppercase tracking-widest text-indigo-600">Comercial</p>
           <h1 className="text-2xl font-black">Orçamentos</h1>
         </div>
-        <button onClick={() => { setSelected(null); setDraft(empty); if (isSuperAdmin) setSelectedTenantId(''); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">
+        <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(''); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">
           Novo orçamento
         </button>
       </div>
 
-      {error && <div className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
+      {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/30 dark:bg-emerald-950/20 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{success}</div>}
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <div className="space-y-2">
@@ -290,11 +295,31 @@ export const BudgetManager: React.FC = () => {
           </div>
           {loading ? (
             <p className="text-sm text-slate-500 py-4">Carregando...</p>
+          ) : items.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-3">
+              {error ? (
+                <>
+                  <p className="text-sm text-slate-500">Os orçamentos não puderam ser carregados.</p>
+                  <button onClick={() => void refresh()} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Tentar de novo</button>
+                </>
+              ) : search.trim() ? (
+                <>
+                  <p className="text-sm text-slate-500">Nenhum orçamento encontrado para esta busca.</p>
+                  <button onClick={() => setSearch('')} className="min-h-11 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">Limpar busca</button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Nenhum orçamento cadastrado ainda.</p>
+                  <p className="text-xs text-slate-500">Crie o primeiro orçamento pelo formulário ao lado: escolha o cliente, informe origem e destino e calcule a rota.</p>
+                  <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(''); }} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Novo orçamento</button>
+                </>
+              )}
+            </div>
           ) : (
             items.map(item => (
               <button
                 key={item.id}
-                onClick={() => { setSelected(item); setDraft(item); if (isSuperAdmin) setSelectedTenantId(item.tenantId || ''); }}
+                onClick={() => { setSelected(item); setDraft(item); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(item.tenantId || ''); }}
                 className={`w-full rounded-xl border p-3 text-left cursor-pointer transition-colors ${selected?.id === item.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
               >
                 <div className="font-bold flex items-center justify-between">

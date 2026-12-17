@@ -24,7 +24,7 @@ export const InteractiveMapboxView: React.FC<InteractiveMapboxViewProps> = ({
   originCoords,
   destCoords,
   currentCoords,
-  vehiclePlate = 'ABC-1234',
+  vehiclePlate = 'Placa não informada',
   driverName = 'Motorista',
   routeGeometry = null
 }) => {
