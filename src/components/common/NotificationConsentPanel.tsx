@@ -86,7 +86,7 @@ export const NotificationConsentPanel: React.FC<NotificationConsentPanelProps> =
       });
       setProximityEnabled(true);
       await refreshProfile();
-      setMessage('Proximidade ativada. O sistema usará sua localização apenas para filtrar alertas de fretes da sua empresa.');
+      setMessage('Proximidade ativada. O sistema usará sua localização para alertas de fretes das empresas vinculadas e para ordenar a vitrine de fretes perto de você.');
     } catch (error: any) {
       if (enabled) {
         try { await api.updateDriverProximitySettings(false); } catch { /* mantém a preferência desativada se o GPS for recusado */ }
@@ -125,7 +125,7 @@ export const NotificationConsentPanel: React.FC<NotificationConsentPanelProps> =
 
       {showPreferences && isDriver && (
         <div className="rounded-2xl border border-sky-200 bg-sky-50/70 dark:border-sky-900/60 dark:bg-sky-950/20 p-5 space-y-4">
-          <div className="flex items-start gap-3"><MapPin className="mt-0.5 w-5 h-5 text-sky-600 shrink-0" /><div><h2 className="font-black text-slate-900 dark:text-white">Alertas por proximidade</h2><p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Quando ativado, o aplicativo atualiza sua posição enquanto o painel estiver aberto e você recebe no WhatsApp e no aplicativo os fretes das empresas às quais você é vinculado, com veículo compatível e coleta perto de você (raio definido pela empresa, padrão de 50 km; sem GPS, vale sua cidade/UF cadastrada). No máximo 5 alertas por dia, entre 6h e 22h. Sua localização não é exibida para a empresa nem compartilhada com outras empresas, e desligar apaga a posição salva.</p></div></div>
+          <div className="flex items-start gap-3"><MapPin className="mt-0.5 w-5 h-5 text-sky-600 shrink-0" /><div><h2 className="font-black text-slate-900 dark:text-white">Alertas por proximidade</h2><p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Quando ativado, o aplicativo atualiza sua posição enquanto o painel estiver aberto e você recebe no WhatsApp e no aplicativo os fretes das empresas às quais você é vinculado, com veículo compatível e coleta perto de você (raio definido pela empresa, padrão de 50 km; sem GPS, vale sua cidade/UF cadastrada). No máximo 5 alertas por dia, entre 6h e 22h. Sua localização também é usada para ordenar e destacar fretes perto de você na vitrine pública (só a distância aproximada aparece para você; nenhum frete é escondido por causa da localização). Ela não é exibida para a empresa nem compartilhada com outras empresas, e desligar apaga a posição salva.</p></div></div>
           <label className="flex items-start gap-3 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-white/70 dark:bg-slate-900/60 p-4 cursor-pointer"><input type="checkbox" checked={proximityEnabled} onChange={event => void saveDriverProximity(event.target.checked)} disabled={savingGeo} className="mt-1 h-4 w-4 accent-sky-600" /><span><span className="font-bold text-sm text-slate-800 dark:text-slate-100">Quero receber alertas de fretes perto de mim</span><span className="block mt-1 text-xs text-slate-500">É necessário permitir a localização no navegador e o WhatsApp nas preferências acima. Você pode desligar quando quiser e para de receber na hora.</span></span></label>
         </div>
       )}
