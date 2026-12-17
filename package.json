@@ -1,14 +1,12 @@
 {
   "name": "atendo-one",
   "private": true,
-  "version": "1.8.83",
+  "version": "1.8.84",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
-    "cap:sync": "npm run build && npx cap sync android",
-    "android:build": "npm run cap:sync && cd android && ./gradlew bundleRelease",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:browser": "node tests/browser-smoke.cjs",

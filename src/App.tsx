@@ -38,6 +38,7 @@ const ClientManager = lazy(() => import('./components/clients/ClientManager').th
 const OperationsCenter = lazy(() => import('./components/operations/OperationsCenter').then(m => ({ default: m.OperationsCenter })));
 import { PermissionsRequestModal } from './components/common/PermissionsRequestModal';
 import { FeedbackHost, notify } from './components/common/feedback';
+import { InstallAppBanner } from './components/common/InstallAppBanner';
 const LiveRouteTrackingModal = lazy(() => import('./components/tracking/LiveRouteTrackingModal').then(m => ({ default: m.LiveRouteTrackingModal })));
 import { FormDefinition, Freight } from './types';
 import { api } from './services/api';
@@ -347,6 +348,7 @@ export default function App() {
         }>
           <AppContent />
           <FeedbackHost />
+          <InstallAppBanner />
         </Suspense>
       </AuthProvider>
     </SaaSProvider>
