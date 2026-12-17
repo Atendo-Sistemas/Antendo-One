@@ -4,6 +4,7 @@ import { Budget, Client, BudgetExpense } from '../../types';
 import { AddressAutocomplete } from '../common/AddressAutocomplete';
 import { CepLookupField } from '../common/CepLookupField';
 import { useAuth } from '../../context/AuthContext';
+import { calculateBudget } from '../../services/budgetCalculation';
 
 const empty = { clientId: undefined, clientName: '', date: new Date().toISOString().substring(0, 10), origin: { address: '', city: '', state: '' }, destination: { address: '', city: '', state: '' }, distanceKm: 0, pricePerKm: 0, tolls: 0, insurance: 0, cargoType: '', weightKg: 0, quantity: 0, vehicleType: '', bodyType: '', bodyTypeOther: '', dailyRate: 0, dailyCount: 0, assistantCount: 0, assistantDailyRate: 0, driverPassed: 0, driverPaid: 0, priceTableReference: '', status: 'RASCUNHO' as const, profitValue: 15, expenses: [] };
 
@@ -46,16 +47,10 @@ export const BudgetManager: React.FC = () => {
 
   useEffect(() => {
     if (!draft) return;
-    const expenseTotal = (draft.expenses || []).reduce((sum: number, e: BudgetExpense) => sum + (e.quantity * e.unitPrice), 0);
-    const routeCost = (draft.distanceKm || 0) * (draft.pricePerKm || 0);
-    const helpers = (draft.assistantCount || 0) * (draft.assistantDailyRate || 0) * (draft.dailyCount || 0);
-    const daily = (draft.dailyRate || 0) * (draft.dailyCount || 0);
-    const subtotal = expenseTotal + routeCost + (draft.tolls || 0) + (draft.insurance || 0) + helpers + daily;
-    const taxes = subtotal * 0.15; // 15% impostos
-    const cost = subtotal + taxes;
-    const profit = cost * ((draft.profitValue || 0) / 100);
-    const total = cost + profit;
-    setPreview({ routeCost, expenseTotal, subtotal, taxes, cost, profit, total });
+    // Mesmo cálculo do servidor (taxes/profitType do rascunho), para o
+    // preview mostrar exatamente o total que será salvo.
+    const financials = calculateBudget(draft);
+    setPreview({ routeCost: financials.routeCost, expenseTotal: financials.totalExpenses, subtotal: financials.subtotal, taxes: financials.totalTaxes, cost: financials.totalCost, profit: financials.profit, total: financials.totalFreight });
   }, [draft]);
 
   const save = async () => {
@@ -175,7 +170,7 @@ export const BudgetManager: React.FC = () => {
       body: [
         ['Custo da Rota', `R$ ${preview.routeCost.toFixed(2)}`],
         ['Despesas', `R$ ${preview.expenseTotal.toFixed(2)}`],
-        ['Impostos (15%)', `R$ ${preview.taxes.toFixed(2)}`],
+        ['Impostos', `R$ ${preview.taxes.toFixed(2)}`],
         ['Lucro Estimado', `R$ ${preview.profit.toFixed(2)}`],
         ['Total Geral', `R$ ${preview.total.toFixed(2)}`]
       ],
@@ -319,7 +314,7 @@ export const BudgetManager: React.FC = () => {
           <div className="grid gap-4 md:grid-cols-2">
             {isSuperAdmin && (
               <label className="text-sm font-semibold">Empresa do orçamento
-                <select value={selectedTenantId} onChange={e => { setSelectedTenantId(e.target.value); setDraft({ ...draft, tenantId: e.target.value, clientId: undefined }); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+                <select value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
                   <option value="">Selecione a empresa</option>
                   {tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.legalName || tenant.name} · {tenant.cnpj}</option>)}
                 </select>
@@ -480,7 +475,7 @@ export const BudgetManager: React.FC = () => {
           </div>
 
           <div className="grid gap-4 md:grid-cols-3 pt-6 border-t border-slate-200 dark:border-slate-800">
-            <label className="text-sm font-semibold">Lucro Previsto (%)
+            <label className="text-sm font-semibold">Lucro Previsto ({draft.profitType === 'FIXO' ? 'R$' : '%'})
               <input type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
             <label className="text-sm font-semibold">Valor Passado ao Motorista

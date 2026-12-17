@@ -102,7 +102,6 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const [contactEmail, setContactEmail] = useState('');
   const [contactMessage, setContactMessage] = useState('');
   const [contactSuccess, setContactSuccess] = useState(false);
-  const [contactLoading, setContactLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState('');
   const [showDemoProfiles, setShowDemoProfiles] = useState(false);
@@ -317,22 +316,24 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
     }
   };
 
-  // Contact Form Submit
-  const handleContactSubmit = async (e: React.FormEvent) => {
+  // Contact Form Submit: não há endpoint de contato no backend, então a
+  // mensagem é entregue pelo aplicativo de e-mail do visitante para o
+  // endereço de suporte configurado — sem fingir envio pelo site.
+  const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!contactName || !contactEmail || !contactMessage) {
       alert('Por favor, preencha todos os campos.');
       return;
     }
-
-    setContactLoading(true);
-    setTimeout(() => {
-      setContactLoading(false);
-      setContactSuccess(true);
-      setContactName('');
-      setContactEmail('');
-      setContactMessage('');
-    }, 1200);
+    const supportEmail = String(config?.supportEmail || '').trim();
+    if (!supportEmail) {
+      alert('Canal de e-mail não configurado no momento. Cadastre sua empresa ou entre na plataforma para falar com a equipe.');
+      return;
+    }
+    const subject = encodeURIComponent(`Contato pelo site — ${contactName}`);
+    const body = encodeURIComponent(`Nome: ${contactName}\nE-mail: ${contactEmail}\n\n${contactMessage}`);
+    window.location.href = `mailto:${supportEmail}?subject=${subject}&body=${body}`;
+    setContactSuccess(true);
   };
 
   return (
@@ -678,7 +679,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                 Entre em Contato
               </h2>
               <p className="text-sm text-slate-500 mb-6">
-                Fale com nossos especialistas em logística SaaS para tirar dúvidas ou solicitar suporte customizado.
+                Fale com nossos especialistas em logística SaaS para tirar dúvidas ou solicitar suporte customizado. Ao enviar, seu aplicativo de e-mail abre com a mensagem pronta.
               </p>
 
               {contactSuccess ? (
@@ -686,9 +687,9 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600">
                     <CheckCircle2 className="w-10 h-10" />
                   </div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Mensagem Enviada!</h3>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Quase lá!</h3>
                   <p className="text-sm text-slate-500">
-                    Agradecemos seu contato. Nossa equipe comercial responderá ao seu e-mail em até 24 horas.
+                    Seu aplicativo de e-mail foi aberto com a mensagem pronta — é só confirmar o envio por lá. Se nada abriu, escreva diretamente para o e-mail de suporte informado na plataforma.
                   </p>
                   <button
                     onClick={() => setContactSuccess(false)}
@@ -737,10 +738,9 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
 
                   <button
                     type="submit"
-                    disabled={contactLoading}
                     className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 text-sm shadow-md cursor-pointer disabled:opacity-50"
                   >
-                    {contactLoading ? 'Enviando...' : 'Enviar Mensagem'}
+                    Enviar pelo meu e-mail
                     <Send className="w-4 h-4" />
                   </button>
                 </form>

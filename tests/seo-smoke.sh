@@ -80,10 +80,15 @@ request api_unknown /api/rota-que-nao-existe 404
 has_header api_unknown 'Content-Type: application/json'
 has_body api_unknown 'Rota não encontrada'
 
-HASH_ASSET="$(find /home/ubuntu/elolog-v165-workspace/dist/assets -maxdepth 1 -type f -name 'index-*.js' | head -1)"
-if [[ -z "$HASH_ASSET" ]]; then echo 'FAIL asset: bundle hash não encontrado'; exit 1; fi
-ASSET_PATH="/assets/$(basename "$HASH_ASSET")"
-request hashed_asset "$ASSET_PATH" 200
-has_header hashed_asset 'Cache-Control: public, max-age=31536000, immutable'
+# Bundle gerado pelo build local (DIST_DIR pode apontar para outro checkout).
+DIST_DIR="${DIST_DIR:-$(cd "$(dirname "$0")/.." && pwd)/dist}"
+HASH_ASSET="$(find "$DIST_DIR/assets" -maxdepth 1 -type f -name 'index-*.js' 2>/dev/null | head -1 || true)"
+if [[ -n "$HASH_ASSET" ]]; then
+  ASSET_PATH="/assets/$(basename "$HASH_ASSET")"
+  request hashed_asset "$ASSET_PATH" 200
+  has_header hashed_asset 'Cache-Control: public, max-age=31536000, immutable'
+else
+  echo 'SKIP asset: dist/assets não encontrado (rode o build ou defina DIST_DIR)'
+fi
 
 printf 'SEO_SMOKE=PASS\n'

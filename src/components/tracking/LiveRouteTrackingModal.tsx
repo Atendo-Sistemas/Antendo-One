@@ -44,10 +44,11 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     const geocode = async (address: typeof freight.origin) => {
       if (address.lat !== undefined && address.lng !== undefined) return { lat: address.lat, lng: address.lng };
       const query = [address.address, address.number, address.city, address.state, 'Brasil'].filter(Boolean).join(', ');
-      const result = await publicTrackingApi.geocode(query);
+      const result = await publicTrackingApi.geocode(query, controller.signal);
       const first = result[0];
       return first ? { lat: first.lat, lng: first.lng } : null;
     };
@@ -56,6 +57,7 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
     }).catch(() => undefined);
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [mapboxRuntime?.enabled, freight.origin.address, freight.origin.number, freight.origin.city, freight.origin.state, freight.origin.lat, freight.origin.lng, freight.destination.address, freight.destination.number, freight.destination.city, freight.destination.state, freight.destination.lat, freight.destination.lng]);
   const trackingToken = freight.publicTrackingToken || new URLSearchParams(window.location.search).get('rastreio') || '';
@@ -156,53 +158,48 @@ export const LiveRouteTrackingModal: React.FC<LiveRouteTrackingModalProps> = ({ 
           {/* Interactive Map Visualizer Canvas */}
           <div className="relative rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950 flex flex-col justify-between shadow-inner">
             
-            {isMapboxActive ? (
+            {(() => {
+              const validCoords = (lat?: number, lng?: number) => (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
+              const origin = validCoords(geocodedRoute?.origin.lat ?? freight.origin.lat, geocodedRoute?.origin.lng ?? freight.origin.lng);
+              const destination = validCoords(geocodedRoute?.destination.lat ?? freight.destination.lat, geocodedRoute?.destination.lng ?? freight.destination.lng);
+              if (!origin || !destination) {
+                return (
+                  <div className="w-full h-[320px] sm:h-[380px] rounded-2xl bg-slate-950 border border-slate-700 flex flex-col items-center justify-center gap-2 p-6 text-center">
+                    <MapPin className="w-8 h-8 text-slate-500" />
+                    <p className="text-sm font-bold text-slate-300">Sem coordenadas para exibir o mapa</p>
+                    <p className="text-xs text-slate-500 max-w-md">A {!origin ? 'origem' : 'destino'} deste frete não tem latitude/longitude nem endereço localizável. Confira o endereço cadastrado para ver o trajeto.</p>
+                  </div>
+                );
+              }
+              const originCoords = { ...origin, name: freight.origin.city || 'Origem' };
+              const destCoords = { ...destination, name: freight.destination.city || 'Destino' };
+              const currentCoords = driverCoords
+                ? { lat: driverCoords.lat, lng: driverCoords.lng, speed: driverCoords.speed }
+                : { lat: origin.lat, lng: origin.lng, speed: 0 };
+              return isMapboxActive ? (
               <Suspense fallback={<div className="w-full h-[320px] sm:h-[380px] rounded-2xl bg-slate-950 border border-slate-700 flex items-center justify-center text-xs font-bold text-sky-400">Carregando módulo de mapa…</div>}>
               <InteractiveMapboxView
                 apiKey={mapboxRuntime?.apiKey || ''}
                 defaultStyle={mapboxRuntime?.defaultStyle || mapboxConfig?.defaultStyle || 'streets-v12'}
                 defaultZoom={mapboxRuntime?.defaultZoom || mapboxConfig?.defaultZoom || 12}
-                originCoords={{
-                  lat: geocodedRoute?.origin.lat || freight.origin.lat || -23.5505,
-                  lng: geocodedRoute?.origin.lng || freight.origin.lng || -46.6333,
-                  name: freight.origin.city || 'Origem'
-                }}
-                destCoords={{
-                  lat: geocodedRoute?.destination.lat || freight.destination.lat || -22.9068,
-                  lng: geocodedRoute?.destination.lng || freight.destination.lng || -43.1729,
-                  name: freight.destination.city || 'Destino'
-                }}
-                currentCoords={{
-                  lat: driverCoords?.lat || freight.origin.lat || -23.4500,
-                  lng: driverCoords?.lng || freight.origin.lng || -46.5000,
-                  speed: driverCoords?.speed || 68
-                }}
+                originCoords={originCoords}
+                destCoords={destCoords}
+                currentCoords={currentCoords}
                 vehiclePlate={freight.assignedVehiclePlate || 'ABC-1234'}
                 driverName={freight.assignedDriverName || 'Motorista'}
                 routeGeometry={freight.routeGeometry || null}
                 />
               </Suspense>
-            ) : (
+              ) : (
               <InteractiveLeafletMap
-                originCoords={{
-                  lat: freight.origin.lat || -23.5505,
-                  lng: freight.origin.lng || -46.6333,
-                  name: freight.origin.city || 'Origem'
-                }}
-                destCoords={{
-                  lat: freight.destination.lat || -22.9068,
-                  lng: freight.destination.lng || -43.1729,
-                  name: freight.destination.city || 'Destino'
-                }}
-                currentCoords={{
-                  lat: driverCoords?.lat || freight.origin.lat || -23.4500,
-                  lng: driverCoords?.lng || freight.origin.lng || -46.5000,
-                  speed: driverCoords?.speed || 68
-                }}
+                originCoords={originCoords}
+                destCoords={destCoords}
+                currentCoords={currentCoords}
                 vehiclePlate={freight.assignedVehiclePlate || 'ABC-1234'}
                 driverName={freight.assignedDriverName || 'Motorista'}
               />
-            )}
+              );
+            })()}
 
           </div>
 

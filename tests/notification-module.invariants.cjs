@@ -38,6 +38,6 @@ if (!home.includes('Planos comerciais')) throw new Error('Home não publica os p
 if (!home.includes('WhatsApp SaaS — Gratuito')) throw new Error('Home não publica o plano gratuito de notificações.');
 if (!home.includes('Cobrança recorrente pelo Asaas')) throw new Error('Home não informa o vínculo do número próprio ao Asaas.');
 if (!saasPanel.includes('Módulo adicional de notificações')) throw new Error('Painel SaaS não edita o catálogo do módulo.');
-if (!pkg.scripts.test.includes('notification-module.invariants.cjs')) throw new Error('Invariante não foi incluída na suíte.');
+if (!pkg.scripts.test.includes('tests/run-invariants.cjs')) throw new Error('Invariante não foi incluída na suíte (descoberta automática).');
 
 console.log('NOTIFICATION_MODULE_INVARIANTS_OK');

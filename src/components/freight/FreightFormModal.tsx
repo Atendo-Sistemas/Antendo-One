@@ -341,7 +341,15 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
     finally { setRouteLoading(false); }
   };
 
+  const clearAddressSearchState = () => {
+    if (addressTimer.current) clearTimeout(addressTimer.current);
+    addressAbort.current?.abort();
+    addressCache.current.clear();
+    setAddressSuggestions({ side: 'origin', items: [] });
+  };
+
   const applyBudget = (budget: Budget) => {
+    clearAddressSearchState();
     setSelectedBudgetId(budget.id);
     setOriginCity(budget.origin?.city || ''); setOriginState(budget.origin?.state || ''); setOriginZip(budget.origin?.zipCode || ''); setOriginNeighborhood(budget.origin?.neighborhood || ''); setOriginAddress(budget.origin?.address || '');
     setDestCity(budget.destination?.city || ''); setDestState(budget.destination?.state || ''); setDestZip(budget.destination?.zipCode || ''); setDestNeighborhood(budget.destination?.neighborhood || ''); setDestAddress(budget.destination?.address || '');
@@ -519,7 +527,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
         {isSuperAdmin && (
           <label className="block space-y-1.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
             <span className="font-bold text-amber-900 dark:text-amber-200">Empresa do frete *</span>
-            <select value={selectedTenantId} onChange={event => setSelectedTenantId(event.target.value)} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white">
+            <select value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white">
               <option value="">Selecione a empresa responsável</option>
               {availableTenants.filter(item => item.status !== 'BLOQUEADA').map(item => <option key={item.id} value={item.id}>{item.name} — {item.cnpj}</option>)}
             </select>

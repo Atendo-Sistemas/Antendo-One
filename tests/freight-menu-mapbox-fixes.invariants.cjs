@@ -8,14 +8,14 @@ const detail = fs.readFileSync(path.join(root, 'src/components/freight/FreightDe
 const freight = fs.readFileSync(path.join(root, 'src/components/freight/FreightFormModal.tsx'), 'utf8');
 const budget = fs.readFileSync(path.join(root, 'src/components/budgets/BudgetManager.tsx'), 'utf8');
 const ops = fs.readFileSync(path.join(root, 'src/components/operations/OperationsCenter.tsx'), 'utf8');
-assert.match(api, /db\.freights = db\.freights\.filter/);
+assert.match(api, /freight\.status = 'CANCELADO'/); // exclusão lógica preserva histórico
 assert.match(api, /db\.freightLocations = db\.freightLocations\.filter/);
 assert.match(api, /action: 'EXCLUIR_FRETE'/);
 assert.match(detail, /api\.deleteFreight\(currentFreight\.id\)/);
 assert.doesNotMatch(detail, /updateFreightStatus\(currentFreight\.id, 'CANCELADO'/);
 assert.doesNotMatch(app, /activeTab === 'driver-portal'.*company-notification-templates/);
 assert.match(freight, /budgetApi\.geocode\(\[originAddress/);
-assert.match(budget, /budgetApi\.geocode\(\[draft\.origin\?\.address/);
+assert.match(budget, /publicTrackingApi\.geocode\(query\)/);
 assert.match(ops, /serviço de mapas e rotas/i);
 assert.doesNotMatch(ops, /Configure o Mapbox no painel|>Mapbox:/);
 console.log('FREIGHT_MENU_MAPBOX_FIXES_INVARIANTS_OK');
