@@ -142,7 +142,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}, allowRefr
 }
 
 async function publicRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetchOrFriendlyError(`/api${endpoint}`, { ...options, credentials: 'omit', headers: { Accept: 'application/json', ...(options.headers || {}) } });
+  const res = await fetchOrFriendlyError(`/api${endpoint}`, { ...options, credentials: 'same-origin' /* cookie só p/ personalização opcional da vitrine; visitante segue sem login */, headers: { Accept: 'application/json', ...(options.headers || {}) } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const error = new Error(userFacingError(data.message || data.error, 'Não foi possível carregar o conteúdo solicitado.')) as Error & { status?: number };

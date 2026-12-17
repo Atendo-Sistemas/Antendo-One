@@ -389,6 +389,14 @@ export interface PublicFreightSummary {
   publishedAt?: string;
   routeAvailable?: boolean;
   distanceKm?: number;
+  // Vitrine inteligente: janela de coleta é pública; os campos viewer* só
+  // existem para motorista logado e nunca carregam coordenadas.
+  pickupTimeWindow?: string;
+  viewerDistanceKm?: number;
+  nearYou?: boolean;
+  inYourCity?: boolean;
+  inYourState?: boolean;
+  vehicleCompatible?: boolean;
 }
 export interface Vehicle {
   id: string;

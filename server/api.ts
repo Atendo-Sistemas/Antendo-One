@@ -1095,6 +1095,7 @@ const publicFreightSummary = (freight: Freight): PublicFreightSummary => ({
   destinationCity: freight.destination.city,
   destinationState: normalizePublicUf(freight.destination.state, freight.destination.city),
   date: freight.origin.date,
+  pickupTimeWindow: freight.origin.timeWindow || undefined,
   cargoType: freight.cargo.description,
   weightKg: freight.cargo.weightKg,
   vehicleType: freight.requirements.vehicleType,
@@ -1154,6 +1155,74 @@ const driverCanReceiveFreightAlert = (driver: Driver, user: User | undefined, fr
   if (config.fallbackRegion === 'NONE') return false;
   if (config.fallbackRegion === 'CITY') return normalizeGeoText(driver.city) !== '' && normalizeGeoText(driver.city) === normalizeGeoText(freight.origin.city) && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
   return normalizeGeoText(driver.state) !== '' && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
+};
+
+// Vitrine inteligente: localização ordena e destaca, nunca esconde frete.
+// Personalização calculada no servidor; o cliente recebe só distância
+// arredondada e selos — nenhuma coordenada (do frete ou do motorista) sai daqui.
+export const SHOWCASE_NEAR_YOU_KM = 50;
+export const SHOWCASE_LOCATION_MAX_AGE_MINUTES = 60;
+export const SHOWCASE_LOCATION_MAX_ACCURACY_METERS = 10000;
+const driverVehicleCompatibleForShowcase = (driver: Driver, freight: Freight): boolean => {
+  const requiredCnh = cnhCategoryRank[normalizeAlertText(freight.requirements.cnhMinCategory)] || 0;
+  const driverCnh = cnhCategoryRank[normalizeAlertText(driver.cnhCategory)] || 0;
+  if (driverCnh < requiredCnh) return false;
+  const requirement = freight.requirements;
+  // Sem exigir vínculo com a empresa: na vitrine o selo vale para qualquer
+  // motorista logado (diferente do alerta, que é só para vinculados).
+  return db.vehicles.some(vehicle => {
+    if (vehicle.driverId !== driver.id || vehicle.status !== 'ATIVO') return false;
+    if (normalizeAlertText(vehicle.type) !== normalizeAlertText(requirement.vehicleType)) return false;
+    if (Number(vehicle.capacityKg || 0) < Number(requirement.minCapacityKg || 0)) return false;
+    if (requirement.bodyTypeRequired && normalizeAlertText(vehicle.bodyType) !== normalizeAlertText(requirement.bodyTypeRequired)) return false;
+    if (requirement.vehicleBrand && normalizeAlertText(vehicle.brand) !== normalizeAlertText(requirement.vehicleBrand)) return false;
+    if (requirement.trackerRequired && vehicle.trackerInstalled === false) return false;
+    return true;
+  });
+};
+// Autenticação opcional da vitrine: sessão válida personaliza; visitante,
+// sessão expirada ou inválida recebe a vitrine pública normal, sem erro.
+const optionalShowcaseUser = (req: AuthenticatedRequest): User | undefined => {
+  try {
+    const cookies = parseCookies(req);
+    const authHeader = req.headers.authorization;
+    const suppliedToken = cookies[ACCESS_COOKIE] || (authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
+    if (!suppliedToken) return undefined;
+    const decoded = jwt.verify(suppliedToken, SAFE_JWT_SECRET) as { userId: string; support?: boolean; sid?: string };
+    if (decoded.support === true) return undefined;
+    const user = db.users.find(item => item.id === decoded.userId);
+    if (!user || user.status === 'BLOQUEADO') return undefined;
+    if (!user.activeSessionId || decoded.sid !== user.activeSessionId || !user.activeSessionExpiresAt || Date.parse(user.activeSessionExpiresAt) <= Date.now()) return undefined;
+    return user;
+  } catch {
+    return undefined;
+  }
+};
+const publicFreightSummaryForViewer = (freight: Freight, viewer: User | undefined): PublicFreightSummary => {
+  const summary = publicFreightSummary(freight);
+  const driver = viewer?.driverId ? db.drivers.find(item => item.id === viewer.driverId || item.userId === viewer.id) : undefined;
+  if (!driver) return summary;
+  const hasActiveVehicle = db.vehicles.some(vehicle => vehicle.driverId === driver.id && vehicle.status === 'ATIVO');
+  if (hasActiveVehicle) summary.vehicleCompatible = driverVehicleCompatibleForShowcase(driver, freight);
+  // Distância só com o interruptor de localização ligado (consentimento que
+  // já existe para alertas e agora também cobre ordenar a vitrine). Sem
+  // interruptor, nenhuma localização nova é usada nem persistida.
+  const location = driver.proximityAlertsEnabled ? driver.currentLocation : undefined;
+  const locationDate = location?.recordedAt ? new Date(location.recordedAt).getTime() : NaN;
+  const locationFresh = Number.isFinite(locationDate) && Date.now() - locationDate <= SHOWCASE_LOCATION_MAX_AGE_MINUTES * 60 * 1000;
+  const locationAccurate = Number(location?.accuracyMeters || 0) <= SHOWCASE_LOCATION_MAX_ACCURACY_METERS;
+  if (location && locationFresh && locationAccurate && validGeoCoordinate(location.lat, location.lng) && validGeoCoordinate(freight.origin.lat, freight.origin.lng)) {
+    const distanceKm = haversineKm(Number(location.lat), Number(location.lng), Number(freight.origin.lat), Number(freight.origin.lng));
+    summary.viewerDistanceKm = Math.round(distanceKm);
+    summary.nearYou = distanceKm <= SHOWCASE_NEAR_YOU_KM;
+    return summary;
+  }
+  // Sem GPS fresco: selo pela cidade/UF do cadastro, sem esconder nada.
+  const sameCity = normalizeGeoText(driver.city) !== '' && normalizeGeoText(driver.city) === normalizeGeoText(freight.origin.city) && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
+  const sameState = normalizeGeoText(driver.state) !== '' && normalizeGeoText(driver.state) === normalizeGeoText(freight.origin.state);
+  if (sameCity) summary.inYourCity = true;
+  else if (sameState) summary.inYourState = true;
+  return summary;
 };
 // Ponto único de alerta "frete ficou disponível" (Fase 1): criação imediata,
 // mudança de status para DISPONIVEL/PUBLICADO, edição que publica e conversão
@@ -1318,7 +1387,11 @@ apiRouter.get('/public/cep', async (req: AuthenticatedRequest, res: Response) =>
   }
 });
 apiRouter.get('/public/freights', (req: AuthenticatedRequest, res: Response) => {
-  res.json(db.freights.filter(isPublicFreight).map(publicFreightSummary));
+  // Vitrine aberta a todos; motorista logado recebe distância/selos.
+  // Nenhum frete é filtrado por localização — ela só ordena e destaca.
+  const viewer = optionalShowcaseUser(req);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(db.freights.filter(isPublicFreight).map(freight => publicFreightSummaryForViewer(freight, viewer)));
 });
 const publicTrackingPayload = (freight: Freight) => {
   const policy = db.tenants.find(tenant => tenant.id === freight['tenant' + 'Id'])?.publicTracking || db.saasGlobalConfig.publicTracking || { enabled: true, precision: 'APPROXIMATE' as const, allowedFields: ['route', 'status', 'vehicle', 'driver', 'location', 'stops'] as const };
