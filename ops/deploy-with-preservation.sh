@@ -28,7 +28,7 @@ printf 'IMAGE_BEFORE=' > "$BACKUP/deploy-meta.txt"
 docker service inspect elolog_app --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' >> "$BACKUP/deploy-meta.txt"
 printf 'IMAGE_TARGET=%s\n' "$IMAGE" >> "$BACKUP/deploy-meta.txt"
 printf 'VOLUME=' >> "$BACKUP/deploy-meta.txt"
-docker volume inspect elo_log_postgres_data --format '{{.Name}}|{{.Mountpoint}}' >> "$BACKUP/deploy-meta.txt"
+docker volume inspect elolog_elolog_postgres_data --format '{{.Name}}|{{.Mountpoint}}' >> "$BACKUP/deploy-meta.txt"
 
 BEFORE_STATE="$(awk -F'|' '/^APP_STATE\|/ {print $3; exit}' "$BACKUP/before-manifest.txt")"
 BEFORE_COUNTS="$(grep '^COUNTS|' "$BACKUP/before-manifest.txt" || true)"
