@@ -1,3 +1,4 @@
+import { confirmDialog } from '../common/feedback';
 import React, { useEffect, useState } from 'react';
 import { Archive, Car, CheckCircle2, FileText, Pencil, Plus, ShieldCheck, X } from 'lucide-react';
 import { api } from '../../services/api';
@@ -147,7 +148,7 @@ export const CompanyVehicleManager: React.FC = () => {
       setVehicles(current => current.map(item => item.id === vehicle.id ? { ...item, status: 'INATIVO', updatedAt: new Date().toISOString() } : item));
       return;
     }
-    if (!window.confirm(`Desativar o veículo ${vehicle.plate}? O registro será preservado para fins operacionais e fiscais.`)) return;
+    if (!await confirmDialog(`Desativar o veículo ${vehicle.plate}? O registro será preservado para fins operacionais e fiscais.`)) return;
     try {
       await api.deleteCompanyVehicle(vehicle.id);
       await loadVehicles();

@@ -1,10 +1,12 @@
+import { expenseStatusLabel } from '../../utils/labels';
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { TripExpenseReport, User, Tenant, TenantReportTemplate } from '../../types';
 import { api, userFacingError } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { TripExpenseModal } from './TripExpenseModal';
 import { generateExpenseReportPdf, CATEGORY_LABELS } from '../../utils/expensePdfGenerator';
-import { 
+import {
   Receipt, 
   Plus, 
   FileDown, 
@@ -88,15 +90,15 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
     try {
       await api.updateTripExpense(id, { status });
       await loadReports();
-      alert(`Status da prestação de contas alterado para: ${status}`);
+      notify(`Status da prestação de contas alterado para: ${status}`);
     } catch (err) {
       console.error('Erro ao atualizar status:', err);
-      alert('Erro ao atualizar status.');
+      notify('Erro ao atualizar status.');
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm('Deseja excluir este relatório de prestação de contas?')) {
+    if (await confirmDialog('Deseja excluir este relatório de prestação de contas?')) {
       try {
         await api.deleteTripExpense(id);
         await loadReports();
@@ -345,7 +347,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                           ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
                           : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}>
-                        {rep.status}
+                        {expenseStatusLabel(rep.status)}
                       </span>
                     </div>
 

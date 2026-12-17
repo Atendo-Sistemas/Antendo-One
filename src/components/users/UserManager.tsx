@@ -1,3 +1,4 @@
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { User, UserRole, UserStatus } from '../../types';
 import { api, userFacingError } from '../../services/api';
@@ -202,7 +203,7 @@ export const UserManager: React.FC = () => {
       setFeedbackMessage({ type: 'success', text: `Usuário ${created.name} convidado com sucesso!` });
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Erro ao adicionar usuário');
+      notify(err.message || 'Erro ao adicionar usuário');
     } finally {
       setIsSaving(false);
     }
@@ -248,7 +249,7 @@ export const UserManager: React.FC = () => {
       setFeedbackMessage({ type: 'success', text: `Perfil de ${updated.name} editado e salvo com sucesso!` });
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar alterações no usuário');
+      notify(err.message || 'Erro ao salvar alterações no usuário');
     } finally {
       setIsSaving(false);
     }
@@ -256,13 +257,13 @@ export const UserManager: React.FC = () => {
 
   const handleStartSupport = async (target: User) => {
     if (isDemo || user?.role !== 'SUPER_ADMIN' || target.role === 'SUPER_ADMIN') return;
-    const confirmed = window.confirm(`Iniciar acesso de suporte para ${target.name}? Você entrará no painel desse usuário sem alterar a senha dele. A sessão expira em 30 minutos e será registrada na auditoria.`);
+    const confirmed = await confirmDialog(`Iniciar acesso de suporte para ${target.name}? Você entrará no painel desse usuário sem alterar a senha dele. A sessão expira em 30 minutos e será registrada na auditoria.`);
     if (!confirmed) return;
     try {
       setStartingSupportFor(target.id);
       await startSupportSession(target.id);
     } catch (err: any) {
-      alert(err.message || 'Não foi possível iniciar o acesso de suporte.');
+      notify(err.message || 'Não foi possível iniciar o acesso de suporte.');
     } finally {
       setStartingSupportFor(null);
     }
@@ -275,14 +276,14 @@ export const UserManager: React.FC = () => {
       window.setTimeout(() => setFeedbackMessage(null), 4200);
       return;
     }
-    if (!window.confirm(`Tem certeza que deseja excluir o usuário ${userName}? Esta ação é irreversível.`)) return;
+    if (!await confirmDialog(`Tem certeza que deseja excluir o usuário ${userName}? Esta ação é irreversível.`)) return;
     try {
       await api.deleteUser(id);
       setUsers(prev => prev.filter(u => u.id !== id));
       setFeedbackMessage({ type: 'success', text: `Usuário ${userName} excluído com sucesso.` });
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Erro ao excluir usuário');
+      notify(err.message || 'Erro ao excluir usuário');
     }
   };
 

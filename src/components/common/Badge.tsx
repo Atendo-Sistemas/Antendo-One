@@ -1,3 +1,4 @@
+import { vehicleTypeLabel } from '../../utils/labels';
 import React from 'react';
 import { FreightStatus, UserRole, VehicleType, CargoType } from '../../types';
 
@@ -59,7 +60,7 @@ export const RoleBadge: React.FC<{ role: UserRole }> = ({ role }) => {
 export const VehicleBadge: React.FC<{ type: VehicleType }> = ({ type }) => {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/50 dark:border-amber-800/40">
-      🚛 {type}
+      🚛 {vehicleTypeLabel(type)}
     </span>
   );
 };

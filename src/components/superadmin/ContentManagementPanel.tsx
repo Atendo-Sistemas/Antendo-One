@@ -1,3 +1,4 @@
+import { confirmDialog } from '../common/feedback';
 import React, { useEffect, useState } from 'react';
 import { FileText, Globe2, Lock, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -41,7 +42,7 @@ export const ContentManagementPanel: React.FC = () => {
     } catch (error: any) { setNotice({ text: error.message || 'Não foi possível salvar o conteúdo.', error: true }); }
     finally { setSaving(false); }
   };
-  const remove = async () => { if (!selected || (selected as any).isSystemLocked || !window.confirm('Excluir este conteúdo?')) return; setSaving(true); try { kind === 'page' ? await api.deletePage(selected.id) : await api.deletePost(selected.id); await load(); reset(); setNotice({ text: 'Conteúdo excluído.' }); } catch (error: any) { setNotice({ text: error.message || 'Não foi possível excluir.', error: true }); } finally { setSaving(false); } };
+  const remove = async () => { if (!selected || (selected as any).isSystemLocked || !await confirmDialog('Excluir este conteúdo?')) return; setSaving(true); try { kind === 'page' ? await api.deletePage(selected.id) : await api.deletePost(selected.id); await load(); reset(); setNotice({ text: 'Conteúdo excluído.' }); } catch (error: any) { setNotice({ text: error.message || 'Não foi possível excluir.', error: true }); } finally { setSaving(false); } };
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2"><FileText className="w-5 h-5 text-emerald-600" /> Conteúdo global do SaaS</h2><p className="text-xs text-slate-500 mt-1">O Super Admin pode editar todas as páginas e posts. Somente itens globais publicados e indexáveis aparecem no site público.</p></div><button type="button" onClick={reset} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-2"><Plus className="w-4 h-4" /> Novo conteúdo</button></div>
     {notice && <div className={`rounded-lg px-3 py-2 text-xs font-semibold ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</div>}

@@ -1,3 +1,4 @@
+import { notify } from './feedback';
 import React, { useState, useEffect } from 'react';
 import { Camera, MapPin, ShieldCheck, CheckCircle2, AlertCircle, X } from 'lucide-react';
 
@@ -51,7 +52,7 @@ export const PermissionsRequestModal: React.FC = () => {
     setRequestingCamera(true);
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Seu navegador não suporta acesso direto à câmera.');
+        notify('Seu navegador não suporta acesso direto à câmera.');
         setCameraPermission('denied');
         return;
       }
@@ -70,7 +71,7 @@ export const PermissionsRequestModal: React.FC = () => {
   const handleRequestGeo = () => {
     setRequestingGeo(true);
     if (!navigator.geolocation) {
-      alert('Seu navegador não suporta geolocalização.');
+      notify('Seu navegador não suporta geolocalização.');
       setGeoPermission('denied');
       setRequestingGeo(false);
       return;

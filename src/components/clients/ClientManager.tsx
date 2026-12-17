@@ -1,3 +1,4 @@
+import { confirmDialog, notify } from '../common/feedback';
 import React, { useEffect, useState } from 'react';
 import { clientApi, userFacingError } from '../../services/api';
 import { Client } from '../../types';
@@ -70,8 +71,9 @@ export const ClientManager: React.FC = () => {
     finally { setSaving(false); }
   };
   
-  const archive = async () => { 
-    if (!selected) return; 
+  const archive = async () => {
+    if (!selected) return;
+    if (!await confirmDialog(`Arquivar o cliente ${selected.name || ''}? Ele sai da lista ativa, mas o histórico é mantido.`, { confirmLabel: 'Arquivar cliente' })) return;
     try { 
       await clientApi.remove(selected.id); 
       setSelected(null); 
@@ -82,8 +84,8 @@ export const ClientManager: React.FC = () => {
   };
   
   const field = (key: string, label: string) => (
-    <label className="text-sm font-semibold">{label}
-      <input value={draft[key] || ''} onChange={e => setDraft({ ...draft, [key]: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
+    <label htmlFor={`cliente-campo-${key}` } className="text-sm font-semibold">{label}
+      <input id={`cliente-campo-${key}`} value={draft[key] || ''} onChange={e => setDraft({ ...draft, [key]: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
     </label>
   );
 

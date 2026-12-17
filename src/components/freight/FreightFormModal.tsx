@@ -1,3 +1,5 @@
+import { budgetStatusLabel } from '../../utils/labels';
+import { useModalA11y } from '../common/useModalA11y';
 import React, { useState, useEffect } from 'react';
 import { api, budgetApi, tenantApi } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
@@ -15,6 +17,7 @@ interface FreightFormModalProps {
 }
 
 export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onClose, onSuccess, freightToEdit, simulateOnly = false }) => {
+  useModalA11y(isOpen, onClose);
   const { getField } = useSaaS();
   const { user, tenant } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
@@ -471,7 +474,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150" role="dialog" aria-modal="true">
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-6">
         
         {/* Header */}
@@ -527,9 +530,9 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
         )}
 
         {isSuperAdmin && (
-          <label className="block space-y-1.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
+          <label htmlFor="frete-campo-36" className="block space-y-1.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
             <span className="font-bold text-amber-900 dark:text-amber-200">Empresa do frete *</span>
-            <select value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white">
+            <select id="frete-campo-36" value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white">
               <option value="">Selecione a empresa responsável</option>
               {availableTenants.filter(item => item.status !== 'BLOQUEADA').map(item => <option key={item.id} value={item.id}>{item.name} — {item.cnpj}</option>)}
             </select>
@@ -539,10 +542,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
 
         {!freightToEdit && !simulateOnly && (
           <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20">
-            <label className="block text-xs font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">Usar orçamento existente (opcional)
-              <select value={selectedBudgetId} onChange={e => { const budget = budgets.find(item => item.id === e.target.value); if (budget) applyBudget(budget); else setSelectedBudgetId(''); }} className="mt-2 w-full rounded-lg border border-indigo-200 bg-white p-2 text-sm dark:border-indigo-800 dark:bg-slate-900">
+            <label htmlFor="frete-campo-35" className="block text-xs font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">Usar orçamento existente (opcional)
+              <select id="frete-campo-35" value={selectedBudgetId} onChange={e => { const budget = budgets.find(item => item.id === e.target.value); if (budget) applyBudget(budget); else setSelectedBudgetId(''); }} className="mt-2 w-full rounded-lg border border-indigo-200 bg-white p-2 text-sm dark:border-indigo-800 dark:bg-slate-900">
                 <option value="">Cadastrar frete manualmente</option>
-                {budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.code} · {budget.clientName || 'Sem cliente'} · {budget.status}</option>)}
+                {budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.code} · {budget.clientName || 'Sem cliente'} · {budgetStatusLabel(budget.status)}</option>)}
               </select>
             </label>
             <p className="mt-2 text-[11px] text-indigo-700 dark:text-indigo-300">A seleção preenche origem, destino, carga e valores. O orçamento fica registrado no frete.</p>
@@ -608,10 +611,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               <div className="grid grid-cols-3 gap-2">
                 {fOriginCity.enabled && (
                   <div className="col-span-2">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-34" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fOriginCity.label} {fOriginCity.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-34"
                       type="text"
                       required={fOriginCity.required}
                       value={originCity}
@@ -623,10 +626,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 )}
                 {fOriginState.enabled && (
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-33" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fOriginState.label} {fOriginState.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-33"
                       type="text"
                       required={fOriginState.required}
                       maxLength={2}
@@ -642,10 +645,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               <div className="grid grid-cols-3 gap-2">
                 {fOriginAddress.enabled && (
                   <div className="relative col-span-2">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-32" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fOriginAddress.label} {fOriginAddress.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-32"
                       type="text"
                       required={fOriginAddress.required}
                       value={originAddress}
@@ -658,10 +661,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 )}
                 {fOriginNumber.enabled && (
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-31" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fOriginNumber.label} {fOriginNumber.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-31"
                       type="text"
                       required={fOriginNumber.required}
                       value={originNumber}
@@ -677,15 +680,15 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">CEP Origem
                   <CepLookupField value={originZip} onChange={setOriginZip} onFound={data => { setOriginZip(data.zipCode); setOriginAddress(data.address || originAddress); setOriginNeighborhood(data.neighborhood || originNeighborhood); setOriginCity(data.city || originCity); setOriginState(data.state || originState); setOriginCoordinates({}); setRouteDistanceKm(null); setRouteGeometry(null); }} className="mt-1" />
                 </label>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Bairro Origem
-                  <input value={originNeighborhood} onChange={e => setOriginNeighborhood(e.target.value)} className="mt-1 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Bairro" />
+                <label htmlFor="frete-campo-30" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Bairro Origem
+                  <input id="frete-campo-30" value={originNeighborhood} onChange={e => setOriginNeighborhood(e.target.value)} className="mt-1 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Bairro" />
                 </label>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Data Coleta</label>
-                  <input
+                  <label htmlFor="frete-campo-29" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Data Coleta</label>
+                  <input id="frete-campo-29"
                     type="date"
                     required
                     value={originDate}
@@ -694,8 +697,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Janela de Horário</label>
-                  <input
+                  <label htmlFor="frete-campo-28" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Janela de Horário</label>
+                  <input id="frete-campo-28"
                     type="text"
                     value={originTimeWindow}
                     onChange={e => setOriginTimeWindow(e.target.value)}
@@ -715,10 +718,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               <div className="grid grid-cols-3 gap-2">
                 {fDestCity.enabled && (
                   <div className="col-span-2">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-27" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fDestCity.label} {fDestCity.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-27"
                       type="text"
                       required={fDestCity.required}
                       value={destCity}
@@ -730,10 +733,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 )}
                 {fDestState.enabled && (
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-26" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fDestState.label} {fDestState.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-26"
                       type="text"
                       required={fDestState.required}
                       maxLength={2}
@@ -749,10 +752,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               <div className="grid grid-cols-3 gap-2">
                 {fDestAddress.enabled && (
                   <div className="relative col-span-2">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-25" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fDestAddress.label} {fDestAddress.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-25"
                       type="text"
                       required={fDestAddress.required}
                       value={destAddress}
@@ -765,10 +768,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 )}
                 {fDestNumber.enabled && (
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    <label htmlFor="frete-campo-24" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       {fDestNumber.label} {fDestNumber.required && <span className="text-red-500">*</span>}
                     </label>
-                    <input
+                    <input id="frete-campo-24"
                       type="text"
                       required={fDestNumber.required}
                       value={destNumber}
@@ -784,15 +787,15 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">CEP Destino
                   <CepLookupField value={destZip} onChange={setDestZip} onFound={data => { setDestZip(data.zipCode); setDestAddress(data.address || destAddress); setDestNeighborhood(data.neighborhood || destNeighborhood); setDestCity(data.city || destCity); setDestState(data.state || destState); setDestinationCoordinates({}); setRouteDistanceKm(null); setRouteGeometry(null); }} className="mt-1" />
                 </label>
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Bairro Destino
-                  <input value={destNeighborhood} onChange={e => setDestNeighborhood(e.target.value)} className="mt-1 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Bairro" />
+                <label htmlFor="frete-campo-23" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Bairro Destino
+                  <input id="frete-campo-23" value={destNeighborhood} onChange={e => setDestNeighborhood(e.target.value)} className="mt-1 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Bairro" />
                 </label>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Data Prevista</label>
-                  <input
+                  <label htmlFor="frete-campo-22" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Data Prevista</label>
+                  <input id="frete-campo-22"
                     type="date"
                     required
                     value={destDate}
@@ -801,8 +804,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Janela de Horário</label>
-                  <input
+                  <label htmlFor="frete-campo-21" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Janela de Horário</label>
+                  <input id="frete-campo-21"
                     type="text"
                     value={destTimeWindow}
                     onChange={e => setDestTimeWindow(e.target.value)}
@@ -831,10 +834,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {fCargoDesc.enabled && (
                 <div className="sm:col-span-2">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-20" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fCargoDesc.label} {fCargoDesc.required && <span className="text-red-500">*</span>}
                   </label>
-                  <input
+                  <input id="frete-campo-20"
                     type="text"
                     required={fCargoDesc.required}
                     value={cargoDesc}
@@ -846,10 +849,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {fCargoType.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-19" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fCargoType.label} {fCargoType.required && <span className="text-red-500">*</span>}
                   </label>
-                  <select
+                  <select id="frete-campo-19"
                     value={cargoType}
                     required={fCargoType.required}
                     onChange={e => setCargoType(e.target.value as CargoType | 'VEICULO')}
@@ -871,10 +874,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {!isVehicleCargo && fWeight.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-18" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fWeight.label} {fWeight.required && <span className="text-red-500">*</span>}
                   </label>
-                  <input
+                  <input id="frete-campo-18"
                     type="number"
                     required={fWeight.required}
                     value={weightKg}
@@ -886,10 +889,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {!isVehicleCargo && fVolumes.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-17" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fVolumes.label} {fVolumes.required && <span className="text-red-500">*</span>}
                   </label>
-                  <input
+                  <input id="frete-campo-17"
                     type="number"
                     required={fVolumes.required}
                     value={volumeCount}
@@ -901,10 +904,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {!isVehicleCargo && fVehicleType.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-16" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fVehicleType.label} {fVehicleType.required && <span className="text-red-500">*</span>}
                   </label>
-                  <select
+                  <select id="frete-campo-16"
                     value={vehicleType}
                     required={fVehicleType.required}
                     onChange={e => setVehicleType(e.target.value as VehicleType)}
@@ -922,16 +925,16 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {isVehicleCargo && (
                 <div className="sm:col-span-2">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Tipo de veículo / caminhão / implemento (opcional)</label>
-                  <input type="text" value={vehicleTypeManual} onChange={e => setVehicleTypeManual(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Ex.: Caminhão VW 24.280, carreta, implemento..." />
+                  <label htmlFor="frete-campo-15" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Tipo de veículo / caminhão / implemento (opcional)</label>
+                  <input id="frete-campo-15" type="text" value={vehicleTypeManual} onChange={e => setVehicleTypeManual(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium" placeholder="Ex.: Caminhão VW 24.280, carreta, implemento..." />
                 </div>
               )}
               {fBodyType.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-14" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fBodyType.label} {!isVehicleCargo && fBodyType.required && <span className="text-red-500">*</span>}
                   </label>
-                  <select
+                  <select id="frete-campo-14"
                     value={bodyType}
                     required={!isVehicleCargo && fBodyType.required}
                     onChange={e => setBodyType(e.target.value as BodyType)}
@@ -962,10 +965,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               {fBrand.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-13" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fBrand.label} {!isVehicleCargo && fBrand.required && <span className="text-red-500">*</span>}
                   </label>
-                  <select
+                  <select id="frete-campo-13"
                     value={vehicleBrand}
                     required={!isVehicleCargo && fBrand.required}
                     onChange={e => setVehicleBrand(e.target.value)}
@@ -983,8 +986,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {vehicleBrand === 'Outro' && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Especifique a Marca / Veículo</label>
-                  <input
+                  <label htmlFor="frete-campo-12" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">Especifique a Marca / Veículo</label>
+                  <input id="frete-campo-12"
                     type="text"
                     required={!isVehicleCargo && vehicleBrand === 'Outro'}
                     value={otherVehicleBrand}
@@ -1002,8 +1005,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">Detalhes do Veículo Transportado (Ocultos até o aceite)</span>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Produto Veículo</label>
-                    <input
+                    <label htmlFor="frete-campo-11" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Produto Veículo</label>
+                    <input id="frete-campo-11"
                       type="text"
                       value={vehicleProduct}
                       onChange={e => setVehicleProduct(e.target.value.toUpperCase())}
@@ -1012,8 +1015,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Chassi</label>
-                    <input
+                    <label htmlFor="frete-campo-10" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Chassi</label>
+                    <input id="frete-campo-10"
                       type="text"
                       value={chassis}
                       onChange={e => setChassis(e.target.value.toUpperCase())}
@@ -1022,8 +1025,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Status Rastreador</label>
-                    <input
+                    <label htmlFor="frete-campo-9" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Status Rastreador</label>
+                    <input id="frete-campo-9"
                       type="text"
                       value={trackerStatus}
                       onChange={e => setTrackerStatus(e.target.value.toUpperCase())}
@@ -1032,8 +1035,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">NF Venda Veículo</label>
-                    <input
+                    <label htmlFor="frete-campo-8" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">NF Venda Veículo</label>
+                    <input id="frete-campo-8"
                       type="text"
                       value={nfVehicleSale}
                       onChange={e => setNfVehicleSale(e.target.value)}
@@ -1042,8 +1045,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">NF Venda Facchini</label>
-                    <input
+                    <label htmlFor="frete-campo-7" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">NF Venda Facchini</label>
+                    <input id="frete-campo-7"
                       type="text"
                       value={nfFacchini}
                       onChange={e => setNfFacchini(e.target.value)}
@@ -1052,8 +1055,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Placas</label>
-                    <input
+                    <label htmlFor="frete-campo-6" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block mb-1">Placas</label>
+                    <input id="frete-campo-6"
                       type="text"
                       value={platesStatus}
                       onChange={e => setPlatesStatus(e.target.value.toUpperCase())}
@@ -1075,10 +1078,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {fValue.enabled && operationType === 'CARGA_GERAL' && (
                 <div>
-                  <label className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200 block mb-1">
+                  <label htmlFor="frete-campo-5" className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200 block mb-1">
                     {fValue.label} {fValue.required && <span className="text-red-500">*</span>}
                   </label>
-                  <input
+                  <input id="frete-campo-5"
                     type="number"
                     step="0.01"
                     required={fValue.required}
@@ -1092,10 +1095,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               {fValue.enabled && operationType === 'LOGISTICA_VEICULOS' && (
                 <div className="col-span-1 sm:col-span-2 grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-[11px] font-bold text-blue-900 dark:text-blue-200 block mb-1">
+                    <label htmlFor="frete-campo-4" className="text-[11px] font-bold text-blue-900 dark:text-blue-200 block mb-1">
                       Valor Cobrado do Cliente (NF) <span className="text-red-500">*</span>
                     </label>
-                    <input
+                    <input id="frete-campo-4"
                       type="number"
                       step="0.01"
                       required
@@ -1109,10 +1112,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-orange-900 dark:text-orange-200 block mb-1">
+                    <label htmlFor="frete-campo-3" className="text-[11px] font-bold text-orange-900 dark:text-orange-200 block mb-1">
                       Valor Repasse ao Motorista <span className="text-red-500">*</span>
                     </label>
-                    <input
+                    <input id="frete-campo-3"
                       type="number"
                       step="0.01"
                       required
@@ -1126,10 +1129,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               )}
               {fPaymentMethod.enabled && (
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  <label htmlFor="frete-campo-2" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                     {fPaymentMethod.label} {fPaymentMethod.required && <span className="text-red-500">*</span>}
                   </label>
-                  <select
+                  <select id="frete-campo-2"
                     value={paymentMethod}
                     required={fPaymentMethod.required}
                     onChange={e => setPaymentMethod(e.target.value as PaymentMethod)}
@@ -1189,8 +1192,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             </div>
           )}
           <div className="p-3.5 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 rounded-xl">
-            <label className="text-xs font-bold text-blue-900 dark:text-blue-200 block">Veículo próprio para operação/documentos fiscais</label>
-            <select value={companyVehicleId} onChange={e => setCompanyVehicleId(e.target.value)} className="mt-2 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-xs"><option value="">Não selecionar neste momento</option>{companyVehicles.filter(vehicle => vehicle.status === 'ATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {vehicle.brand} {vehicle.model}</option>)}</select>
+            <label htmlFor="frete-campo-1" className="text-xs font-bold text-blue-900 dark:text-blue-200 block">Veículo próprio para operação/documentos fiscais</label>
+            <select id="frete-campo-1" value={companyVehicleId} onChange={e => setCompanyVehicleId(e.target.value)} className="mt-2 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-xs"><option value="">Não selecionar neste momento</option>{companyVehicles.filter(vehicle => vehicle.status === 'ATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {vehicle.brand} {vehicle.model}</option>)}</select>
             <span className="text-[11px] text-blue-700/80 dark:text-blue-300/80 block mt-1">Cadastre veículos próprios no menu “Veículos próprios”.</span>
           </div>
           {/* Footer Actions */}

@@ -1,3 +1,4 @@
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -284,7 +285,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
 
   const handleTestWhatsApp = async () => {
     if (!testPhone) {
-      alert('Informe um celular válido para teste (formato: DDI + DDD + Número).');
+      notify('Informe um celular válido para teste (formato: DDI + DDD + Número).');
       return;
     }
     setTesting(true);
@@ -1289,8 +1290,8 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                         <td className="py-2 px-4 text-center">
                           <button
                             type="button"
-                            onClick={() => {
-                              if (confirm('Deseja realmente excluir este campo?')) {
+                            onClick={async () => {
+                              if (await confirmDialog('Deseja realmente excluir este campo?')) {
                                 const updated = { ...config };
                                 updated.formFields![selectedForm].splice(idx, 1);
                                 setConfig(updated);

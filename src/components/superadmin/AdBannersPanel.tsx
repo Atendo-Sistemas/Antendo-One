@@ -1,3 +1,5 @@
+import { roleLabel } from '../../utils/labels';
+import { confirmDialog } from '../common/feedback';
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Megaphone, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { api, userFacingError } from '../../services/api';
@@ -118,7 +120,7 @@ export default function AdBannersPanel() {
     finally { setSaving(false); }
   };
   const remove = async (banner: AdBanner) => {
-    if (!window.confirm(`Remover a propaganda “${banner.title}”?`)) return;
+    if (!await confirmDialog(`Remover a propaganda “${banner.title}”?`)) return;
     try { await api.deleteAdBanner(banner.id); setBanners(prev => prev.filter(item => item.id !== banner.id)); if (selectedId === banner.id) startNew(); setMessage('Propaganda removida.'); }
     catch (err) { setError(userFacingError(err, 'Não foi possível remover a propaganda.')); }
   };
@@ -147,7 +149,7 @@ export default function AdBannersPanel() {
           <fieldset className="sm:col-span-2"><legend className="text-xs font-bold text-slate-700 dark:text-slate-300">Locais de exibição</legend><div className="mt-2 flex flex-wrap gap-2">{placements.map(([value, label]) => <label key={value} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-2 text-xs font-semibold dark:bg-slate-800"><input type="checkbox" checked={draft.placements.includes(value)} onChange={() => toggleArray('placements', value)} />{label}</label>)}</div></fieldset>
           <fieldset className="sm:col-span-2"><legend className="text-xs font-bold text-slate-700 dark:text-slate-300">Perfis autorizados <span className="font-normal text-slate-500">(vazio = todos)</span></legend><div className="mt-2 flex flex-wrap gap-2">{roles.map(([value, label]) => <label key={value} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-2 text-xs font-semibold dark:bg-slate-800"><input type="checkbox" checked={draft.targetRoles.includes(value)} onChange={() => toggleArray('targetRoles', value)} />{label}</label>)}</div></fieldset>
           <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Empresas <span className="font-normal text-slate-500">(Ctrl/Cmd para múltiplas)</span><select multiple value={draft.targetTenantIds} onChange={e => update('targetTenantIds', Array.from(e.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>).map(option => option.value))} className="mt-1 h-28 w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-slate-700">{tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}</select></label>
-          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Usuários específicos <span className="font-normal text-slate-500">(opcional)</span><select multiple value={draft.targetUserIds} onChange={e => update('targetUserIds', Array.from(e.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>).map(option => option.value))} className="mt-1 h-28 w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-slate-700">{users.map(item => <option key={item.id} value={item.id}>{item.name} · {item.role}</option>)}</select></label>
+          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Usuários específicos <span className="font-normal text-slate-500">(opcional)</span><select multiple value={draft.targetUserIds} onChange={e => update('targetUserIds', Array.from(e.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>).map(option => option.value))} className="mt-1 h-28 w-full rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-slate-700">{users.map(item => <option key={item.id} value={item.id}>{item.name} · {roleLabel(item.role)}</option>)}</select></label>
           <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Início (opcional)<input type="datetime-local" value={draft.startsAt} onChange={e => update('startsAt', e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-slate-700" /></label>
           <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Fim (opcional)<input type="datetime-local" value={draft.endsAt} onChange={e => update('endsAt', e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm dark:border-slate-700" /></label>
         </div>

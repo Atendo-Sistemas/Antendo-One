@@ -1,8 +1,9 @@
+import { confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { SaaSGlobalConfig, SqlDatabaseConfig, ImageCompressionConfig } from '../../types';
 import { api } from '../../services/api';
 import { compressImage, formatBytes, DEFAULT_COMPRESSION_CONFIG, CompressionResult } from '../../utils/imageCompression';
-import { 
+import {
   Database, 
   Terminal, 
   Layers, 
@@ -149,7 +150,7 @@ export const SqlAndInstallationConfig: React.FC<SqlAndInstallationConfigProps> =
   };
 
   const handleMigrateDatabase = async () => {
-    if (!confirm('Deseja executar a migração SQL no banco configurado? Isso criará todas as tabelas (tenants, users, freights, checklists, trip_expenses, etc) e índices.')) {
+    if (!await confirmDialog('Deseja executar a migração SQL no banco configurado? Isso criará todas as tabelas (tenants, users, freights, checklists, trip_expenses, etc) e índices.')) {
       return;
     }
     setMigratingDb(true);

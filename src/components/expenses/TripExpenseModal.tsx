@@ -1,3 +1,5 @@
+import { useModalA11y } from '../common/useModalA11y';
+import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect, useRef } from 'react';
 import { TripExpenseReport, TripExpenseItem, ExpenseCategory, Freight, Tenant, TenantReportTemplate, User } from '../../types';
 import { api } from '../../services/api';
@@ -5,7 +7,7 @@ import { useSaaS } from '../../context/SaaSContext';
 import { generateExpenseReportPdf, CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from '../../utils/expensePdfGenerator';
 import { CameraCaptureModal } from '../common/CameraCaptureModal';
 import { compressImageFile } from '../../utils/imageCompression';
-import { 
+import {
   DollarSign, 
   Fuel, 
   Hotel, 
@@ -54,6 +56,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
   currentUser,
   onSuccess
 }) => {
+  useModalA11y(isOpen, onClose);
   const { getField, config } = useSaaS();
   
   const fDriverName = getField('expenseForm', 'driverName') || { label: 'Nome do Motorista', enabled: true, required: true };
@@ -252,7 +255,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
   // Add Item to list
   const handleAddItem = () => {
     if (!newAmount || Number(newAmount) <= 0) {
-      alert('Informe o valor da despesa.');
+      notify('Informe o valor da despesa.');
       return;
     }
 
@@ -308,8 +311,8 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
     setShowAddForm(false);
   };
 
-  const handleRemoveItem = (id: string) => {
-    if (confirm('Deseja remover esta despesa da prestação de contas?')) {
+  const handleRemoveItem = async (id: string) => {
+    if (await confirmDialog('Deseja remover esta despesa da prestação de contas?')) {
       setItems(items.filter(it => it.id !== id));
     }
   };
@@ -366,11 +369,11 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
 
       setSavedReport(saved);
       if (onSuccess) onSuccess(saved);
-      alert(`✓ Prestação de contas ${status === 'RASCUNHO' ? 'salva como rascunho' : 'enviada com sucesso'}!`);
+      notify(`✓ Prestação de contas ${status === 'RASCUNHO' ? 'salva como rascunho' : 'enviada com sucesso'}!`);
       onClose();
     } catch (err: any) {
       console.error('Erro ao salvar prestação de contas:', err);
-      alert('Erro ao salvar: ' + (err.message || 'Falha na conexão'));
+      notify('Erro ao salvar: ' + (err.message || 'Falha na conexão'));
     } finally {
       setSaving(false);
     }
@@ -403,7 +406,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
       });
     } catch (err) {
       console.error('Erro ao gerar PDF de despesas:', err);
-      alert('Erro ao gerar laudo em PDF.');
+      notify('Erro ao gerar laudo em PDF.');
     } finally {
       setIsExportingPdf(false);
     }
@@ -413,7 +416,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
   const handleShareWhatsApp = () => {
     const report = savedReport || existingReport || buildReportObject();
     if (!report.publicToken) {
-      alert('Salve a prestação de contas antes de compartilhar o documento validável.');
+      notify('Salve a prestação de contas antes de compartilhar o documento validável.');
       return;
     }
     const balanceText = isDevolver 
@@ -445,7 +448,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto" role="dialog" aria-modal="true">
       <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95">
         
         {/* Header */}
@@ -763,7 +766,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                           <input
                             type="number"
                             step="0.01"
-                            placeholder="Liters (L)"
+                            placeholder="Litros (L)"
                             value={newArlaLiters}
                             onChange={e => setNewArlaLiters(e.target.value === '' ? '' : Number(e.target.value))}
                             className="w-full text-xs p-2 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"

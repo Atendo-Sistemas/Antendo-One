@@ -1,3 +1,5 @@
+import { useModalA11y } from './useModalA11y';
+import { notify, confirmDialog } from './feedback';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import { NotificationModuleStatus, Tenant, WhatsAppConfig } from '../../types';
@@ -45,6 +47,7 @@ const statusLabel: Record<string, string> = {
 };
 
 export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen, onClose, tenantId }) => {
+  useModalA11y(isOpen, onClose);
   const { user, tenant } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [companies, setCompanies] = useState<Tenant[]>([]);
@@ -238,7 +241,7 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
   };
 
   const handleCancelOwnNumber = async () => {
-    if (!selectedTenantId || !window.confirm('Cancelar o módulo de número próprio e retornar ao telefone SaaS? Cobranças futuras serão interrompidas no Asaas.')) return;
+    if (!selectedTenantId || !await confirmDialog('Cancelar o módulo de número próprio e retornar ao telefone SaaS? Cobranças futuras serão interrompidas no Asaas.')) return;
     setModuleBusy(true);
     setModuleMessage('Cancelando o módulo no Asaas...');
     try {
@@ -271,7 +274,7 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
       setSaveSuccessMsg('Configuração salva com segurança.');
       setTimeout(() => setSaveSuccessMsg(''), 4000);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar configurações do WhatsApp');
+      notify(err.message || 'Erro ao salvar configurações do WhatsApp');
     } finally {
       setSaving(false);
     }
@@ -325,7 +328,7 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
 
   const handleTestConnection = async () => {
     if (!testPhone) {
-      alert('Informe o número de telefone de destino para o teste.');
+      notify('Informe o número de telefone de destino para o teste.');
       return;
     }
     setTesting(true);
@@ -352,7 +355,7 @@ export const WhatsAppConfigModal: React.FC<WhatsAppConfigModalProps> = ({ isOpen
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200" role="dialog" aria-modal="true">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col my-8">
         <div className="px-6 py-4 bg-emerald-700 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">

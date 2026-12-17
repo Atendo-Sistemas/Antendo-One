@@ -62,3 +62,13 @@ summary:focus-visible,
 .dark [tabindex]:focus-visible {
   outline-color: #34d399 !important;
 }
+
+/* Contraste: texto pequeno esmaecido legível (slate-400 ~2,6:1 -> slate-500/600). */
+.text-slate-400 { color: #64748b; }
+.dark .text-slate-400 { color: #94a3b8; }
+.text-\[10px\] { font-size: 11px; line-height: 1.35; }
+/* Toque mínimo ~44px nas ações de tabela/lista no mobile, sem mexer no desktop. */
+@media (max-width: 767px) {
+  td button, td a, li > button { min-height: 44px; min-width: 44px; }
+  td button, td a { display: inline-flex; align-items: center; justify-content: center; }
+}

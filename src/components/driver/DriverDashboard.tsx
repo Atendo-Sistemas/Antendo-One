@@ -1,3 +1,6 @@
+import { confirmDialog } from '../common/feedback';
+import { paymentMethodLabel } from '../../utils/labels';
+import { notify } from '../common/feedback';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Freight, FreightStatus, FormDefinition } from '../../types';
@@ -7,7 +10,7 @@ import { LiveRouteTrackingModal } from '../tracking/LiveRouteTrackingModal';
 import { TripExpenseModal } from '../expenses/TripExpenseModal';
 import { AdBannerSlot } from '../superadmin/AdBannersPanel';
 import confetti from 'canvas-confetti';
-import { 
+import {
   Truck, 
   MapPin, 
   Calendar, 
@@ -243,6 +246,7 @@ export const DriverDashboard: React.FC<DriverDashboardProps> = ({ onOpenFormModa
 
   // Handle status update (EM_COLETA -> COLETADO -> EM_TRANSITO -> ENTREGUE)
   const handleUpdateStatus = async (freightId: string, newStatus: FreightStatus) => {
+    if (['ENTREGUE', 'CANCELADO'].includes(newStatus) && !await confirmDialog(`Confirmar ${newStatus === 'ENTREGUE' ? 'a entrega' : 'o cancelamento'} deste frete?`, { confirmLabel: newStatus === 'ENTREGUE' ? 'Confirmar entrega' : 'Cancelar frete' })) return;
     try {
       setStatusUpdating(freightId);
       const updated = await api.updateFreightStatus(freightId, newStatus, `Atualizado pelo motorista ${driver?.name}`);
@@ -251,7 +255,7 @@ export const DriverDashboard: React.FC<DriverDashboardProps> = ({ onOpenFormModa
         setSelectedFreight(updated);
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao atualizar status do frete');
+      notify(err.message || 'Erro ao atualizar status do frete');
     } finally {
       setStatusUpdating(null);
     }
@@ -520,7 +524,7 @@ export const DriverDashboard: React.FC<DriverDashboardProps> = ({ onOpenFormModa
                         R$ {freight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                       </span>
                       <span className="text-[11px] text-slate-500 block mb-3">
-                        {freight.payment.paymentMethod} • {freight.distanceKm} km aprox.
+                        {paymentMethodLabel(freight.payment.paymentMethod)} • {freight.distanceKm} km aprox.
                       </span>
 
                       <div className="flex items-center gap-2">
@@ -781,7 +785,7 @@ export const DriverDashboard: React.FC<DriverDashboardProps> = ({ onOpenFormModa
                     <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 block">
                       R$ {freight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </span>
-                    <span className="text-[11px] text-slate-400">Pago via {freight.payment.paymentMethod}</span>
+                    <span className="text-[11px] text-slate-400">Pago via {paymentMethodLabel(freight.payment.paymentMethod)}</span>
                   </div>
                   <button
                     type="button"
@@ -889,7 +893,7 @@ export const DriverDashboard: React.FC<DriverDashboardProps> = ({ onOpenFormModa
                   R$ {selectedFreight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Forma: {selectedFreight.payment.paymentMethod} {selectedFreight.payment.tollIncluded ? '• Pedágio incluso' : ''}
+                  Forma: {paymentMethodLabel(selectedFreight.payment.paymentMethod)} {selectedFreight.payment.tollIncluded ? '• Pedágio incluso' : ''}
                 </p>
               </div>
             </div>
