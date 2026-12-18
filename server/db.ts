@@ -175,7 +175,7 @@ class DatabaseStore {
   };
   saasGlobalConfig: SaaSGlobalConfig = {
     systemName: 'Atendo One',
-    supportPhone: '',
+    supportPhone: '(17) 3198-1705',
     supportEmail: 'contato@atendo.log.br',
     defaultCommissionPercent: 12,
     requireChecklistPhotos: true,
@@ -782,6 +782,10 @@ class DatabaseStore {
           };
           if (!this.saasGlobalConfig.supportEmail || this.saasGlobalConfig.supportEmail === 'contato@elolog.com.br') {
             this.saasGlobalConfig.supportEmail = 'contato@atendo.log.br';
+          }
+          const supportPhoneDigits = String(this.saasGlobalConfig.supportPhone || '').replace(/\D/g, '');
+          if (!supportPhoneDigits || supportPhoneDigits.endsWith('3961') || supportPhoneDigits === '1731981705' || supportPhoneDigits === '551731981705') {
+            this.saasGlobalConfig.supportPhone = '(17) 3198-1705';
           }
           const homeLayout: any = this.saasGlobalConfig.layout || {};
           const falseClaims = /embarcador|sem conex|offline/i;
