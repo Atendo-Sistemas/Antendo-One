@@ -108,6 +108,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const [contactMessage, setContactMessage] = useState('');
   const [contactSuccess, setContactSuccess] = useState(false);
   const [contactError, setContactError] = useState('');
+  const supportPhone = '(17) 3198-1705';
   const supportEmail = String(config?.supportEmail || '').trim() === 'contato@elolog.com.br' || !String(config?.supportEmail || '').trim() ? 'contato@atendo.log.br' : String(config?.supportEmail).trim();
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState('');
@@ -706,7 +707,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               </h2>
               <p className="text-sm text-slate-500 mb-6">
                 Fale com nossos especialistas em logística SaaS para tirar dúvidas ou solicitar suporte customizado. Ao enviar, seu aplicativo de e-mail abre com a mensagem pronta.
-                {supportEmail && <> Você também pode escrever direto para <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a>.</>}
+                {supportEmail && <> Telefone/WhatsApp: <a href="tel:+551731981705" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportPhone}</a> (<a href="https://wa.me/551731981705" target="_blank" rel="noreferrer" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">WhatsApp</a>). Você também pode escrever direto para <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a>.</>}
               </p>
 
               {contactSuccess ? (
@@ -1261,7 +1262,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
       <footer className="border-t border-slate-200 bg-white pb-24 pt-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 sm:pb-6">
         <div className="max-w-7xl mx-auto px-4 flex flex-col items-center justify-center gap-2">
           <span>{config?.layout?.footerText || 'Atendo One • Gestão Logística Integrada © 2026'}</span>
-          <span>Atendo Sistemas • CNPJ 48.992.438/0001-20 • <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a></span>
+          <span>Atendo Sistemas • CNPJ 48.992.438/0001-20 • <a href="tel:+551731981705" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportPhone}</a> • <a href="https://wa.me/551731981705" target="_blank" rel="noreferrer" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">WhatsApp</a> • <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a></span>
           <span className="flex gap-4">
             <button type="button" onClick={() => setShowTerms(true)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Termos de Uso</button>
             <button type="button" onClick={() => setShowPrivacy(true)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Política de Privacidade</button>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'atendo-one-v1.8.92';
+const CACHE_NAME = 'atendo-one-v1.8.93';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
