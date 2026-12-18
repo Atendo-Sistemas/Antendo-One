@@ -762,6 +762,10 @@ class DatabaseStore {
           if (layout[key] === legacy) { layout[key] = current; brandingChanged = true; }
         }
         if (brandingChanged) { this.saasGlobalConfig.layout = layout; await this.persistNow(); }
+        const supportPhoneDigits = String(this.saasGlobalConfig.supportPhone || '').replace(/\D/g, '');
+        if (!supportPhoneDigits || supportPhoneDigits.endsWith('3961') || supportPhoneDigits === '1731981705' || supportPhoneDigits === '551731981705') {
+          if (this.saasGlobalConfig.supportPhone !== '(17) 3198-1705') { this.saasGlobalConfig.supportPhone = '(17) 3198-1705'; await this.persistNow(); }
+        }
         // Tabela de preços 2026-12-17 (decisão do dono): atualiza só o
         // CATÁLOGO para novas contratações e os textos da home. Tenants e
         // assinaturas existentes não são tocados. O marcador evita reverter
@@ -782,10 +786,6 @@ class DatabaseStore {
           };
           if (!this.saasGlobalConfig.supportEmail || this.saasGlobalConfig.supportEmail === 'contato@elolog.com.br') {
             this.saasGlobalConfig.supportEmail = 'contato@atendo.log.br';
-          }
-          const supportPhoneDigits = String(this.saasGlobalConfig.supportPhone || '').replace(/\D/g, '');
-          if (!supportPhoneDigits || supportPhoneDigits.endsWith('3961') || supportPhoneDigits === '1731981705' || supportPhoneDigits === '551731981705') {
-            this.saasGlobalConfig.supportPhone = '(17) 3198-1705';
           }
           const homeLayout: any = this.saasGlobalConfig.layout || {};
           const falseClaims = /embarcador|sem conex|offline/i;
