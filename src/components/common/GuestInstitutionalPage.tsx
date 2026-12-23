@@ -85,6 +85,13 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
   const [loginTimerActive, setLoginTimerActive] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [mfaToken, setMfaToken] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [showReset, setShowReset] = useState(false);
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetMessage, setResetMessage] = useState('');
 
   // Register Form States
   const [regCompanyName, setRegCompanyName] = useState('');
@@ -204,6 +211,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
 
     try {
       const res = await api.login(loginEmail, undefined, loginPassword);
+      if (res.mfaRequired && res.mfaToken) { setMfaToken(res.mfaToken); return; }
       setAuthSession(res.token, res.refreshToken);
       if (res.user) setAuthenticatedUser(res.user);
       await refreshProfile();
@@ -252,6 +260,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
 
     try {
       const res = await api.verifyOtp(loginPhone, loginOtpCode);
+      if ((res as any).mfaRequired && (res as any).mfaToken) { setMfaToken((res as any).mfaToken); return; }
       setAuthSession(res.token, res.refreshToken);
       if (res.user) setAuthenticatedUser(res.user);
       await refreshProfile();
@@ -262,6 +271,48 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
     } finally {
       setLoginLoading(false);
     }
+  };
+
+  const handleVerifyMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaCode.trim()) { setLoginError('Insira o código do aplicativo autenticador.'); return; }
+    setLoginLoading(true); setLoginError('');
+    try {
+      const res = await api.verifyMfa(mfaToken, mfaCode.trim());
+      setAuthSession(res.token, res.refreshToken);
+      if (res.user) setAuthenticatedUser(res.user);
+      await refreshProfile();
+      await refreshNotifications();
+      onLoginSuccess();
+    } catch (err: any) {
+      setLoginError(err.message || 'Código inválido.');
+    } finally { setLoginLoading(false); }
+  };
+
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail) { setLoginError('Informe o seu e-mail para recuperar a senha.'); return; }
+    setLoginLoading(true); setLoginError(''); setResetMessage('');
+    try {
+      const res = await api.requestPasswordReset(loginEmail);
+      setResetMessage(res.message || 'Se houver uma conta ativa com este e-mail, você receberá um código pelo WhatsApp cadastrado.');
+      setResetStep('confirm');
+    } catch (err: any) {
+      setLoginError(err.message || 'Não foi possível enviar o código agora.');
+    } finally { setLoginLoading(false); }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetPassword.length < 8) { setLoginError('A nova senha deve ter pelo menos 8 caracteres.'); return; }
+    setLoginLoading(true); setLoginError('');
+    try {
+      await api.confirmPasswordReset(loginEmail, resetCode.trim(), resetPassword);
+      setShowReset(false); setResetStep('request'); setResetCode(''); setResetPassword('');
+      setResetMessage('Senha redefinida. Entre com a nova senha.');
+    } catch (err: any) {
+      setLoginError(err.message || 'Código inválido ou expirado.');
+    } finally { setLoginLoading(false); }
   };
 
   // Register Company Form Submit
@@ -835,8 +886,66 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                 </div>
               )}
 
+              {resetMessage && !showReset && (
+                <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-100 text-emerald-800 rounded-xl text-xs mb-4 leading-relaxed">{resetMessage}</div>
+              )}
+
+              {mfaToken && (
+                <form onSubmit={handleVerifyMfa} className="space-y-4">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Verificação em duas etapas: informe o código de 6 dígitos do seu aplicativo autenticador, ou um código de recuperação.</p>
+                  <div>
+                    <label htmlFor="login-mfa" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Código de verificação</label>
+                    <input type="text" required id="login-mfa" autoComplete="one-time-code" inputMode="numeric" value={mfaCode}
+                      onChange={e => setMfaCode(e.target.value)} placeholder="000000"
+                      className="w-full px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm text-center font-mono tracking-widest focus:outline-emerald-500" />
+                  </div>
+                  <button type="submit" disabled={loginLoading} className="w-full py-3 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50">
+                    {loginLoading ? 'Verificando...' : 'Confirmar e Entrar'}
+                  </button>
+                  <button type="button" onClick={() => { setMfaToken(''); setMfaCode(''); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2">Voltar</button>
+                </form>
+              )}
+
+              {!mfaToken && showReset && resetStep === 'request' && (
+                <form onSubmit={handleRequestReset} className="space-y-4">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Informe o e-mail da conta. Enviaremos um código para o WhatsApp já cadastrado nela.</p>
+                  <div>
+                    <label htmlFor="reset-email" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Seu E-mail</label>
+                    <input type="email" required id="reset-email" autoComplete="email" inputMode="email" value={loginEmail}
+                      onChange={e => setLoginEmail(e.target.value)} placeholder="Ex: joao@transportadora.com"
+                      className="w-full px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500" />
+                  </div>
+                  <button type="submit" disabled={loginLoading} className="w-full py-3 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50">
+                    {loginLoading ? 'Enviando...' : 'Receber código no WhatsApp'}
+                  </button>
+                  <button type="button" onClick={() => { setShowReset(false); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2">Voltar para entrar</button>
+                </form>
+              )}
+
+              {!mfaToken && showReset && resetStep === 'confirm' && (
+                <form onSubmit={handleConfirmReset} className="space-y-4">
+                  {resetMessage && <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{resetMessage}</p>}
+                  <div>
+                    <label htmlFor="reset-code" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Código recebido no WhatsApp</label>
+                    <input type="text" required id="reset-code" autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={resetCode}
+                      onChange={e => setResetCode(e.target.value.replace(/\D/g, ''))} placeholder="000000"
+                      className="w-full px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm text-center font-mono tracking-widest focus:outline-emerald-500" />
+                  </div>
+                  <div>
+                    <label htmlFor="reset-password" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Nova senha (mínimo 8 caracteres)</label>
+                    <input type="password" required id="reset-password" autoComplete="new-password" value={resetPassword}
+                      onChange={e => setResetPassword(e.target.value)} placeholder="Digite a nova senha"
+                      className="w-full px-4 py-2.5 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500" />
+                  </div>
+                  <button type="submit" disabled={loginLoading} className="w-full py-3 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50">
+                    {loginLoading ? 'Redefinindo...' : 'Redefinir senha'}
+                  </button>
+                  <button type="button" onClick={() => { setShowReset(false); setResetStep('request'); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2">Voltar para entrar</button>
+                </form>
+              )}
+
               {/* Login Mode: Email */}
-              {loginMode === 'email' && (
+              {!mfaToken && !showReset && loginMode === 'email' && (
                 <form onSubmit={handleEmailLogin} className="space-y-4">
                   <div>
                     <label htmlFor="login-email" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Seu E-mail</label>
@@ -877,11 +986,13 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   >
                     {loginLoading ? 'Acessando...' : 'Entrar no Sistema'}
                   </button>
+                  <button type="button" onClick={() => { setShowReset(true); setResetStep('request'); setLoginError(''); setResetMessage(''); }}
+                    className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2 min-h-[44px]">Esqueci minha senha</button>
                 </form>
               )}
 
               {/* Login Mode: Phone WhatsApp OTP */}
-              {loginMode === 'phone' && (
+              {!mfaToken && !showReset && loginMode === 'phone' && (
                 <div className="space-y-4">
                   {!loginOtpSent ? (
                     <form onSubmit={handleRequestOtp} className="space-y-4">

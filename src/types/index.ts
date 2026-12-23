@@ -245,6 +245,12 @@ export interface User {
   updatedAt?: string;
   activeSessionId?: string;
   activeSessionExpiresAt?: string;
+  // MFA TOTP opt-in (AO-03): segredo cifrado e códigos de recuperação só em hash.
+  mfaEnabled?: boolean;
+  mfaSecretEnc?: string;
+  mfaRecoveryCodeHashes?: string[];
+  mfaEnrolledAt?: string;
+  mfaLastUsedStep?: number;
   mergedIntoUserId?: string;
   mergedAt?: string;
 }
