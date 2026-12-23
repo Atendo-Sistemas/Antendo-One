@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { db, PUBLIC_DEMO_TENANT_ID, PUBLIC_DEMO_PRIMARY_USER_ID } from './db';
+import { db, PUBLIC_DEMO_TENANT_ID, PUBLIC_DEMO_PRIMARY_USER_ID, encryptMfaSecret, decryptMfaSecret } from './db';
+import { generateTotpSecret, totpProvisioningUri, verifyTotpCode } from './totp';
 import { sqlAdapter } from './db/sqlAdapter';
 import { runWithTenantDbContext } from './db/sqlAdapter';
 import webpush from 'web-push';
@@ -9,7 +10,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
-import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { buildAtendoCrmCreateTenantRequest, externalTenantIdFromResponse } from './atendoCrmProvisioning';
 import { sanitizeServerHtml } from './sanitizeHtml';
@@ -525,6 +526,9 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
     '/auth/refresh',
     '/auth/request-otp',
     '/auth/verify-otp',
+    '/auth/mfa/verify',
+    '/auth/password-reset/request',
+    '/auth/password-reset/confirm',
     '/auth/register-company',
     '/auth/verify-registration',
     '/auth/register-driver',
@@ -634,7 +638,8 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
 // Helper to safely strip sensitive credentials before returning User object to client
 export function sanitizeUser(user?: User | null): any {
   if (!user) return user;
-  const { password, activeSessionId, activeSessionExpiresAt, ...safeUser } = user as any;
+  const { password, activeSessionId, activeSessionExpiresAt, mfaSecretEnc, mfaRecoveryCodeHashes, mfaLastUsedStep, ...safeUser } = user as any;
+  safeUser.mfaEnabled = user.mfaEnabled === true;
   return safeUser;
 }
 
@@ -2083,6 +2088,9 @@ apiRouter.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => 
       '/auth/logout',
       '/auth/request-otp',
       '/auth/verify-otp',
+      '/auth/mfa/verify',
+      '/auth/password-reset/request',
+      '/auth/password-reset/confirm',
       '/auth/register-company',
       '/auth/verify-registration',
       '/auth/register-driver'
@@ -3174,6 +3182,10 @@ apiRouter.post('/auth/login', async (req: AuthenticatedRequest, res: Response) =
     return res.status(403).json({ error: 'Sua conta está bloqueada. Entre em contato com o administrador.' });
   }
 
+  if (targetUser.mfaEnabled === true) {
+    return res.json({ mfaRequired: true, mfaToken: issueMfaChallenge(targetUser) });
+  }
+
   targetUser.lastLoginAt = new Date().toISOString();
 
   // Um novo login substitui a sessão anterior do mesmo usuário.
@@ -3510,6 +3522,10 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
     await db.persistNow();
   }
 
+  if (targetUser.mfaEnabled === true) {
+    return res.json({ mfaRequired: true, mfaToken: issueMfaChallenge(targetUser) });
+  }
+
   targetUser.lastLoginAt = new Date().toISOString();
   const { token, refreshToken } = issueUserSession(targetUser);
 
@@ -3526,6 +3542,230 @@ apiRouter.post('/auth/verify-otp', publicDriverOtpVerificationLimiter, async (re
 
   setSessionCookies(res, token, refreshToken);
   res.json({ user: sanitizeUser(targetUser), ...(isAtendoMotoristaMobileClient(req) ? { accessToken: token, refreshToken } : {}) });
+});
+
+
+// ---- AO-03: MFA TOTP opt-in + recuperação de senha via WhatsApp ----
+// MFA é opt-in por usuário: quem não ativou entra como antes (sem travar
+// cliente). Quem ativou precisa do código do autenticador (ou código de
+// recuperação de uso único) depois da senha/OTP, em qualquer caminho de login.
+const MFA_CHALLENGE_TTL = '5m';
+const mfaChallengeFailures = new Map<string, { attempts: number; expiresAt: number }>();
+const pendingMfaEnrollments = new Map<string, { secretEnc: string; expiresAt: number }>();
+
+function issueMfaChallenge(user: User): string {
+  return jwt.sign({ userId: user.id, typ: 'mfa', jti: randomUUID() }, SAFE_JWT_SECRET, { expiresIn: MFA_CHALLENGE_TTL });
+}
+
+const sha256Hex = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+
+// Aceita TOTP (com anti-replay) ou código de recuperação (consome o hash).
+function consumeMfaCode(user: User, submitted: string): boolean {
+  const code = String(submitted || '').trim().toUpperCase();
+  if (/^\d{6}$/.test(code)) {
+    const secret = user.mfaSecretEnc ? decryptMfaSecret(user.mfaSecretEnc) : null;
+    if (!secret) return false;
+    const step = verifyTotpCode(secret, code, user.mfaLastUsedStep || 0);
+    if (step === null) return false;
+    user.mfaLastUsedStep = step;
+    return true;
+  }
+  const normalized = code.replace(/[^A-Z0-9]/g, '');
+  if (normalized.length !== 8 || !user.mfaRecoveryCodeHashes?.length) return false;
+  const hash = sha256Hex(normalized);
+  const index = user.mfaRecoveryCodeHashes.findIndex(stored => {
+    const a = Buffer.from(stored, 'utf8'); const b = Buffer.from(hash, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  });
+  if (index < 0) return false;
+  user.mfaRecoveryCodeHashes.splice(index, 1);
+  return true;
+}
+
+async function requireCurrentPassword(user: User, password: unknown): Promise<boolean> {
+  if (!user.password) return true; // conta só-OTP: sessão atual já prova posse
+  if (typeof password !== 'string' || !password) return false;
+  return bcrypt.compare(password, user.password).catch(() => false);
+}
+
+const mfaVerifyLimiter = rateLimit({
+  windowMs: PUBLIC_INTEREST_RATE_WINDOW_MS,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.' }
+});
+
+// Segundo fator do login: troca o desafio (5 min, 5 tentativas) por sessão.
+apiRouter.post('/auth/mfa/verify', mfaVerifyLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { mfaToken, code } = req.body || {};
+  let decoded: { userId?: string; typ?: string; jti?: string };
+  try {
+    decoded = jwt.verify(String(mfaToken || ''), SAFE_JWT_SECRET) as typeof decoded;
+  } catch {
+    return res.status(401).json({ error: 'Desafio de verificação expirado. Faça login novamente.' });
+  }
+  if (decoded.typ !== 'mfa' || !decoded.userId || !decoded.jti) {
+    return res.status(401).json({ error: 'Desafio de verificação inválido. Faça login novamente.' });
+  }
+  const failure = mfaChallengeFailures.get(decoded.jti);
+  if (failure && failure.attempts >= 5) {
+    return res.status(429).json({ error: 'Muitas tentativas incorretas. Faça login novamente.' });
+  }
+  const targetUser = db.users.find(u => u.id === decoded.userId && u.status === 'ATIVO' && u.mfaEnabled === true);
+  if (!targetUser || !consumeMfaCode(targetUser, String(code || ''))) {
+    const entry = failure || { attempts: 0, expiresAt: Date.now() + 5 * 60 * 1000 };
+    entry.attempts += 1;
+    mfaChallengeFailures.set(decoded.jti, entry);
+    if (mfaChallengeFailures.size > 10000) {
+      for (const [key, value] of mfaChallengeFailures) if (value.expiresAt < Date.now()) mfaChallengeFailures.delete(key);
+    }
+    auditAuthFailure(req, 'MFA_VERIFY_FAILED', targetUser ? `user:${targetUser.id}` : undefined, `Código MFA inválido; tentativa ${entry.attempts}/5.`);
+    return res.status(400).json({ error: 'Código de verificação inválido.' });
+  }
+  mfaChallengeFailures.delete(decoded.jti);
+  targetUser.lastLoginAt = new Date().toISOString();
+  const { token, refreshToken } = issueUserSession(targetUser);
+  db.addAuditLog({ ip: requestIp(req), tenantId: targetUser.tenantId || undefined, userId: targetUser.id, userName: targetUser.name, userRole: targetUser.role, action: 'LOGIN', entity: 'User', entityId: targetUser.id, details: 'Login concluído com segundo fator (MFA).' });
+  await db.persistNow();
+  setSessionCookies(res, token, refreshToken);
+  return res.json(sessionResponseForClient(req, targetUser, token, refreshToken));
+});
+
+// Ativação: gera segredo pendente (10 min, só memória) e devolve uma vez.
+apiRouter.post('/auth/mfa/enroll', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ error: 'Não autenticado.' });
+  if (isPublicDemoUser(req.user)) return res.status(403).json({ error: 'Não disponível na demonstração.' });
+  if (req.user.mfaEnabled === true) return res.status(400).json({ error: 'A verificação em duas etapas já está ativa.' });
+  if (!(await requireCurrentPassword(req.user, req.body?.password))) {
+    return res.status(401).json({ error: 'Senha atual incorreta.' });
+  }
+  const secret = generateTotpSecret();
+  let secretEnc: string;
+  try {
+    secretEnc = encryptMfaSecret(secret);
+  } catch {
+    return res.status(503).json({ error: 'Verificação em duas etapas indisponível no momento. Fale com o suporte.' });
+  }
+  pendingMfaEnrollments.set(req.user.id, { secretEnc, expiresAt: Date.now() + 10 * 60 * 1000 });
+  return res.json({ secret, otpauthUri: totpProvisioningUri(secret, req.user.email) });
+});
+
+apiRouter.post('/auth/mfa/confirm', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ error: 'Não autenticado.' });
+  const pending = pendingMfaEnrollments.get(req.user.id);
+  if (!pending || pending.expiresAt < Date.now()) {
+    pendingMfaEnrollments.delete(req.user.id);
+    return res.status(400).json({ error: 'Ativação expirada. Comece novamente.' });
+  }
+  const secret = decryptMfaSecret(pending.secretEnc);
+  const step = secret ? verifyTotpCode(secret, String(req.body?.code || ''), 0) : null;
+  if (step === null) return res.status(400).json({ error: 'Código inválido. Confira o aplicativo autenticador.' });
+  const recoveryCodes = Array.from({ length: 8 }, () => {
+    const raw = randomBytes(5).toString('hex').toUpperCase().slice(0, 8);
+    return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+  });
+  req.user.mfaSecretEnc = pending.secretEnc;
+  req.user.mfaRecoveryCodeHashes = recoveryCodes.map(code => sha256Hex(code.replace('-', '')));
+  req.user.mfaEnabled = true;
+  req.user.mfaEnrolledAt = new Date().toISOString();
+  req.user.mfaLastUsedStep = step;
+  pendingMfaEnrollments.delete(req.user.id);
+  db.addAuditLog({ ip: requestIp(req), tenantId: req.user.tenantId || undefined, userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'MFA_ENABLED', entity: 'User', entityId: req.user.id, details: 'Verificação em duas etapas ativada pelo próprio usuário.' });
+  await db.persistNow();
+  return res.json({ success: true, recoveryCodes });
+});
+
+apiRouter.post('/auth/mfa/disable', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ error: 'Não autenticado.' });
+  if (req.user.mfaEnabled !== true) return res.status(400).json({ error: 'A verificação em duas etapas não está ativa.' });
+  if (!(await requireCurrentPassword(req.user, req.body?.password))) {
+    return res.status(401).json({ error: 'Senha atual incorreta.' });
+  }
+  if (!consumeMfaCode(req.user, String(req.body?.code || ''))) {
+    return res.status(400).json({ error: 'Código de verificação inválido.' });
+  }
+  req.user.mfaEnabled = false;
+  delete req.user.mfaSecretEnc;
+  delete req.user.mfaRecoveryCodeHashes;
+  delete req.user.mfaEnrolledAt;
+  delete req.user.mfaLastUsedStep;
+  db.addAuditLog({ ip: requestIp(req), tenantId: req.user.tenantId || undefined, userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'MFA_DISABLED', entity: 'User', entityId: req.user.id, details: 'Verificação em duas etapas desativada pelo próprio usuário.' });
+  await db.persistNow();
+  return res.json({ success: true });
+});
+
+// Recuperação de senha: código WhatsApp só para o telefone já cadastrado da
+// conta (nunca para número digitado livre), resposta sempre genérica.
+const passwordResetCodes = new Map<string, { codeHash: string; expiresAt: number; failedAttempts: number }>();
+const PASSWORD_RESET_GENERIC = { success: true, message: 'Se houver uma conta ativa com este e-mail, você receberá um código pelo WhatsApp cadastrado.' };
+
+apiRouter.post('/auth/password-reset/request', mfaVerifyLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email) return res.status(400).json({ error: 'E-mail é obrigatório.' });
+  const targetUser = db.users.find(u => u.email.toLowerCase() === email);
+  const cleanPhone = targetUser ? normalizePhoneForLookup(targetUser.phone) : '';
+  const phoneUnique = cleanPhone
+    ? db.users.filter(u => normalizePhoneForLookup(u.phone) === cleanPhone).length === 1
+    : false;
+  if (!targetUser || targetUser.status !== 'ATIVO' || !isValidBrazilianLoginPhone(cleanPhone) || !phoneUnique) {
+    auditAuthFailure(req, 'PASSWORD_RESET_GENERIC', email, 'Recuperação de senha respondida de forma genérica.');
+    return res.json(PASSWORD_RESET_GENERIC);
+  }
+  const lastSentAt = otpLastSentAt.get(cleanPhone);
+  if (lastSentAt && Date.now() - lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+    return res.status(429).json({ error: 'Um código já foi solicitado recentemente. Aguarde um minuto antes de pedir outro.' });
+  }
+  if (otpDailyLimitReached(cleanPhone)) {
+    return res.status(429).json({ error: 'Limite diário de códigos para este telefone atingido. Tente novamente amanhã.' });
+  }
+  const code = String(randomInt(100000, 1000000));
+  passwordResetCodes.set(targetUser.id, { codeHash: sha256Hex(code), expiresAt: Date.now() + 10 * 60 * 1000, failedAttempts: 0 });
+  otpLastSentAt.set(cleanPhone, Date.now());
+  recordOtpSend(cleanPhone);
+  const config = resolveWhatsAppConfig(targetUser.tenantId || 'tenant-translog-01');
+  const waResult = await sendToWhatsAppGateway(config, {
+    number: cleanPhone,
+    body: `Atendo One: seu código para redefinir a senha é ${code}. Válido por 10 minutos. Não compartilhe este código.`,
+    externalKey: `pwd-reset-${randomUUID()}`
+  });
+  db.addAuditLog({ ip: requestIp(req), tenantId: targetUser.tenantId || undefined, userId: targetUser.id, userName: targetUser.name, userRole: targetUser.role, action: 'PASSWORD_RESET_REQUEST', entity: 'User', entityId: targetUser.id, details: `Código de recuperação enviado ao WhatsApp cadastrado [${waResult.success ? 'ACEITA_PELO_GATEWAY' : 'FALHA'}].` });
+  if (!waResult.success) {
+    passwordResetCodes.delete(targetUser.id);
+    return res.status(502).json({ error: 'Não foi possível enviar o código pelo WhatsApp agora. Tente novamente em alguns instantes.' });
+  }
+  return res.json(PASSWORD_RESET_GENERIC);
+});
+
+apiRouter.post('/auth/password-reset/confirm', mfaVerifyLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const code = String(req.body?.code || '').trim();
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `A nova senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` });
+  }
+  const targetUser = db.users.find(u => u.email.toLowerCase() === email && u.status === 'ATIVO');
+  const pending = targetUser ? passwordResetCodes.get(targetUser.id) : undefined;
+  const GENERIC_RESET_ERROR = 'Código de verificação inválido ou expirado. Solicite um novo código.';
+  if (!targetUser || !pending || pending.expiresAt < Date.now()) {
+    if (targetUser) passwordResetCodes.delete(targetUser.id);
+    return res.status(400).json({ error: GENERIC_RESET_ERROR });
+  }
+  const expected = Buffer.from(pending.codeHash, 'utf8');
+  const provided = Buffer.from(sha256Hex(code), 'utf8');
+  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+    pending.failedAttempts += 1;
+    auditAuthFailure(req, 'PASSWORD_RESET_FAILED', `user:${targetUser.id}`, `Código de recuperação inválido; tentativa ${pending.failedAttempts}/5.`);
+    if (pending.failedAttempts >= 5) passwordResetCodes.delete(targetUser.id);
+    return res.status(400).json({ error: GENERIC_RESET_ERROR });
+  }
+  passwordResetCodes.delete(targetUser.id);
+  targetUser.password = await bcrypt.hash(newPassword, 12);
+  targetUser.updatedAt = new Date().toISOString();
+  revokeUserSessions(targetUser);
+  db.addAuditLog({ ip: requestIp(req), tenantId: targetUser.tenantId || undefined, userId: targetUser.id, userName: targetUser.name, userRole: targetUser.role, action: 'PASSWORD_RESET', entity: 'User', entityId: targetUser.id, details: 'Senha redefinida via código WhatsApp; sessões anteriores revogadas.' });
+  await db.persistNow();
+  return res.json({ success: true, message: 'Senha redefinida. Entre com a nova senha.' });
 });
 
 interface AtendoProvisionResult {

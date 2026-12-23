@@ -97,6 +97,18 @@ function encryptConfigSecret(value: object): string {
   return [iv, cipher.getAuthTag(), encrypted].map(part => part.toString('base64')).join('.');
 }
 
+// MFA: o segredo TOTP nunca fica em claro no app_state; usa a mesma chave
+// interna (Docker secret) das configurações. Sem chave, ativar MFA falha
+// fechado em vez de gravar segredo em claro.
+export function encryptMfaSecret(secretBase32: string): string {
+  return encryptConfigSecret({ totpSecret: secretBase32 });
+}
+
+export function decryptMfaSecret(ciphertext: string): string | null {
+  const parsed = decryptConfigSecret(ciphertext);
+  return parsed && typeof parsed.totpSecret === 'string' ? parsed.totpSecret : null;
+}
+
 function decryptConfigSecret(ciphertext: string): any | null {
   try {
     const key = getConfigEncryptionKey();

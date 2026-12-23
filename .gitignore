@@ -22,3 +22,7 @@ tsconfig.tsbuildinfo
 /*.zip
 
 dist-server/
+
+# Colecao Postman com exemplos de credencial e copia aninhada antiga (AO-02)
+API_modelo_postman.json
+/atendo-one/

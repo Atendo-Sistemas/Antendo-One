@@ -2,6 +2,7 @@ import { roleLabel } from '../../utils/labels';
 import { useModalA11y } from './useModalA11y';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../services/api';
 import { RoleBadge } from './Badge';
 import { 
   User, 
@@ -42,6 +43,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const [state, setState] = useState('');
   const [zipCode, setZipCode] = useState('');
 
+  const [mfaPassword, setMfaPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaSecret, setMfaSecret] = useState('');
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
+  const [mfaMessage, setMfaMessage] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -334,6 +341,78 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   placeholder="••••••••"
                 />
               </div>
+            </div>
+          </div>
+
+
+          {/* MFA TOTP opt-in (AO-03) */}
+          <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5" /> Verificação em duas etapas
+            </h3>
+            {user?.mfaEnabled ? (
+              <p className="text-[11px] text-slate-500">Ativa: ao entrar, além da senha ou do código do WhatsApp, o sistema pede o código do seu aplicativo autenticador.</p>
+            ) : (
+              <p className="text-[11px] text-slate-500">Opcional e recomendado: ao entrar, além da senha ou do código do WhatsApp, o sistema pede um código do aplicativo autenticador (Google Authenticator, Microsoft Authenticator etc.).</p>
+            )}
+            {mfaSecret && (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">No aplicativo autenticador, adicione uma conta com esta chave e depois confirme com o código de 6 dígitos:</p>
+                <p className="text-xs font-mono font-bold break-all text-slate-900 dark:text-white">{mfaSecret}</p>
+              </div>
+            )}
+            {mfaRecoveryCodes.length > 0 && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-3 space-y-2">
+                <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200">Guarde estes códigos de recuperação agora. Cada um funciona uma única vez se você perder o autenticador. Eles não serão mostrados de novo.</p>
+                <p className="text-xs font-mono font-bold text-slate-900 dark:text-white">{mfaRecoveryCodes.join('  ')}</p>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Senha atual</label>
+                <input type="password" value={mfaPassword} onChange={e => setMfaPassword(e.target.value)} autoComplete="current-password"
+                  className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="••••••••" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Código do autenticador</label>
+                <input type="text" inputMode="numeric" autoComplete="one-time-code" value={mfaCode} onChange={e => setMfaCode(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="000000" />
+              </div>
+            </div>
+            {mfaMessage && <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{mfaMessage}</p>}
+            <div className="flex flex-wrap gap-2">
+              {!user?.mfaEnabled && !mfaSecret && (
+                <button type="button" disabled={mfaBusy} onClick={async () => {
+                  setMfaBusy(true); setMfaMessage('');
+                  try { const res = await api.enrollMfa(mfaPassword); setMfaSecret(res.secret); }
+                  catch (err: any) { setMfaMessage(err.message || 'Não foi possível iniciar a ativação.'); }
+                  finally { setMfaBusy(false); }
+                }} className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50">Ativar verificação em duas etapas</button>
+              )}
+              {!user?.mfaEnabled && mfaSecret && (
+                <button type="button" disabled={mfaBusy} onClick={async () => {
+                  setMfaBusy(true); setMfaMessage('');
+                  try {
+                    const res = await api.confirmMfa(mfaCode.trim());
+                    setMfaRecoveryCodes(res.recoveryCodes || []); setMfaSecret(''); setMfaCode('');
+                    setMfaMessage('Verificação em duas etapas ativada.');
+                    await refreshProfile();
+                  } catch (err: any) { setMfaMessage(err.message || 'Código inválido.'); }
+                  finally { setMfaBusy(false); }
+                }} className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50">Confirmar ativação</button>
+              )}
+              {user?.mfaEnabled && (
+                <button type="button" disabled={mfaBusy} onClick={async () => {
+                  setMfaBusy(true); setMfaMessage('');
+                  try {
+                    await api.disableMfa(mfaPassword, mfaCode.trim());
+                    setMfaCode(''); setMfaRecoveryCodes([]);
+                    setMfaMessage('Verificação em duas etapas desativada.');
+                    await refreshProfile();
+                  } catch (err: any) { setMfaMessage(err.message || 'Não foi possível desativar.'); }
+                  finally { setMfaBusy(false); }
+                }} className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50">Desativar</button>
+              )}
             </div>
           </div>
 

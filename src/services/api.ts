@@ -168,6 +168,24 @@ export const api = {
   async verifyOtp(phone: string, code: string) {
     return request<{ token: string; refreshToken: string; user: User }>('/auth/verify-otp', { method: 'POST', body: JSON.stringify({ phone, code }) });
   },
+  async verifyMfa(mfaToken: string, code: string) {
+    return request<any>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ mfaToken, code }) });
+  },
+  async requestPasswordReset(email: string) {
+    return request<any>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) });
+  },
+  async confirmPasswordReset(email: string, code: string, newPassword: string) {
+    return request<any>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify({ email, code, newPassword }) });
+  },
+  async enrollMfa(password: string) {
+    return request<any>('/auth/mfa/enroll', { method: 'POST', body: JSON.stringify({ password }) });
+  },
+  async confirmMfa(code: string) {
+    return request<any>('/auth/mfa/confirm', { method: 'POST', body: JSON.stringify({ code }) });
+  },
+  async disableMfa(password: string, code: string) {
+    return request<any>('/auth/mfa/disable', { method: 'POST', body: JSON.stringify({ password, code }) });
+  },
   async startFreightInterest(data: any) {
     // Conta/vínculo só são criados após o OTP verificado (verifyOtp).
     return publicRequest<{ success: boolean; message: string }>(`/public/freights/${encodeURIComponent(data.freightId)}/interest`, { method: 'POST', body: JSON.stringify(data) });
