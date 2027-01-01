@@ -134,7 +134,7 @@ const AppContent: React.FC = () => {
         setActiveTab('driver-portal');
       }
     } else if (user?.role === 'SUPER_ADMIN') {
-      const validSuperAdminTabs = ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'help'];
+      const validSuperAdminTabs = ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'freight-alerts', 'help'];
       if (!validSuperAdminTabs.includes(activeTab)) {
         setActiveTab('saas-tenants');
       }
@@ -319,7 +319,7 @@ const AppContent: React.FC = () => {
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-wider text-emerald-600">Detalhes da notificação</p><h2 className="mt-1 text-lg font-black text-slate-900 dark:text-white">{notificationContext.title}</h2></div><button onClick={() => setNotificationContext(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white">×</button></div>
             <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:bg-slate-800 dark:text-slate-200">{notificationContext.message}</p>
-            <div className="mt-5 flex justify-end gap-2"><button onClick={() => setNotificationContext(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 dark:border-slate-600 dark:text-slate-200">Fechar</button><button onClick={() => { setActiveTab(notificationContext.type.includes('USUARIO') ? (isSuperAdmin ? 'saas-tenants' : 'users') : notificationContext.type.includes('FRETE') ? 'freights' : 'saas-tenants'); setNotificationContext(null); }} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white">Abrir área para modificar</button></div>
+            <div className="mt-5 flex justify-end gap-2"><button onClick={() => setNotificationContext(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 dark:border-slate-600 dark:text-slate-200">Fechar</button><button onClick={() => { setActiveTab(notificationContext.type.includes('USUARIO') ? 'users' : notificationContext.type.includes('FRETE') ? 'freights' : notificationContext.type.includes('PAGAMENTO') ? (isSuperAdmin ? 'saas-tenants' : 'billing') : isSuperAdmin ? 'saas-tenants' : 'freights'); setNotificationContext(null); }} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white">Abrir área para modificar</button></div>
           </div>
         </div>
       )}

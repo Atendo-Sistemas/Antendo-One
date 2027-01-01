@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { requestIpFrom } from './clientIp';
 import { db, PUBLIC_DEMO_TENANT_ID, PUBLIC_DEMO_PRIMARY_USER_ID, encryptMfaSecret, decryptMfaSecret } from './db';
 import { generateTotpSecret, totpProvisioningUri, verifyTotpCode } from './totp';
 import { sqlAdapter } from './db/sqlAdapter';
@@ -66,7 +67,7 @@ if (!JWT_SECRET) {
 }
 const SAFE_JWT_SECRET = JWT_SECRET;
 
-export const requestIp = (req: Request) => { const forwarded = req.headers['x-forwarded-for']; return String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || '').split(',')[0].trim().slice(0, 64) || undefined; };
+export const requestIp = (req: Request) => requestIpFrom(req as any);
 
 const auditAuthFailure = (req: AuthenticatedRequest, action: string, email?: unknown, details = 'Falha de autenticação.') => {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase().slice(0, 254) : '';
@@ -2836,8 +2837,8 @@ apiRouter.post('/pages', (req: AuthenticatedRequest, res: Response) => {
     metaDescription: String(req.body?.metaDescription || '').trim().slice(0, 2000),
     canonicalUrl: safePublicUrl(req.body?.canonicalUrl),
     coverImageUrl: safePublicUrl(req.body?.coverImageUrl),
-    isPublished: req.body?.isPublished !== false,
-    isIndexable: req.body?.isIndexable !== false,
+    isPublished: req.body?.isPublished === true,
+    isIndexable: req.body?.isIndexable === true,
     createdAt: now,
     updatedAt: now
   };
@@ -2873,9 +2874,9 @@ apiRouter.post('/posts', (req: AuthenticatedRequest, res: Response) => {
     metaDescription: String(req.body?.metaDescription || '').trim().slice(0, 2000),
     canonicalUrl: safePublicUrl(req.body?.canonicalUrl),
     coverImageUrl: safePublicUrl(req.body?.coverImageUrl),
-    isPublished: req.body?.isPublished !== false,
-    isIndexable: req.body?.isIndexable !== false,
-    publishedAt: req.body?.isPublished === false ? undefined : now,
+    isPublished: req.body?.isPublished === true,
+    isIndexable: req.body?.isIndexable === true,
+    publishedAt: req.body?.isPublished === true ? now : undefined,
     createdAt: now,
     updatedAt: now
   };

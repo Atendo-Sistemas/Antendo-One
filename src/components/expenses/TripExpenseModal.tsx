@@ -5,6 +5,7 @@ import { TripExpenseReport, TripExpenseItem, ExpenseCategory, Freight, Tenant, T
 import { api } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { generateExpenseReportPdf, CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from '../../utils/expensePdfGenerator';
+import { displayText, formatBRL, formatDateBR, formatKm, formatNumberBR, safeNumber } from '../../utils/format';
 import { CameraCaptureModal } from '../common/CameraCaptureModal';
 import { compressImageFile } from '../../utils/imageCompression';
 import {
@@ -285,7 +286,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
       fuelType: newFuelType,
       arlaLiters: newArlaLiters !== '' ? Number(newArlaLiters) : undefined,
       arlaAmount: newArlaAmount !== '' ? Number(newArlaAmount) : undefined,
-      nightsCount: newNightsCount !== '' ? Number(newNightsCount) : undefined,
+      nightsCount: newCategory === 'HOSPEDAGEM' && newNightsCount !== '' ? Number(newNightsCount) : undefined,
       transportOrigin: newOrigin || undefined,
       transportDestination: newDest || undefined,
       receiptPhotoUrl: newReceiptPhotos[0] || undefined, // keep first one for legacy
@@ -420,8 +421,8 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
       return;
     }
     const balanceText = isDevolver 
-      ? `*Saldo a devolver à empresa:* R$ ${Math.abs(report.balanceAmount).toFixed(2)}`
-      : `*Reembolso a receber pelo motorista:* R$ ${Math.abs(report.balanceAmount).toFixed(2)}`;
+      ? `*Saldo a devolver à empresa:* ${formatBRL(Math.abs(safeNumber(report.balanceAmount) ?? 0))}`
+      : `*Reembolso a receber pelo motorista:* ${formatBRL(Math.abs(safeNumber(report.balanceAmount) ?? 0))}`;
 
     const appDomain = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://gestor.atendo.log.br';
     const reportBrand = reportCompany?.name || config?.systemName || 'Sistema de gestão';
@@ -435,9 +436,9 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
       `*Referência:* ${report.freightCode || 'Avulso'}\n` +
       `*Período:* ${report.startDate} a ${report.endDate} (${report.tripDays} dias)\n` +
       `*Km rodado:* ${report.totalKm} km (${report.initialKm} -> ${report.finalKm})\n` +
-      `*Média de combustível:* ${report.averageKmPerLiter > 0 ? `${report.averageKmPerLiter.toFixed(2)} km/L` : 'N/D'}\n\n` +
-      `*Adiantamento recebido:* R$ ${report.advanceAmount.toFixed(2)}\n` +
-      `*Total de despesas:* R$ ${report.totalExpenses.toFixed(2)} (${report.items.length} ${report.items.length === 1 ? 'item' : 'itens'})\n` +
+      `*Média de combustível:* ${report.averageKmPerLiter > 0 ? `${formatNumberBR(report.averageKmPerLiter, 2)} km/L` : 'N/D'}\n\n` +
+      `*Adiantamento recebido:* ${formatBRL(report.advanceAmount)}\n` +
+      `*Total de despesas:* ${formatBRL(report.totalExpenses)} (${report.items.length} ${report.items.length === 1 ? 'item' : 'itens'})\n` +
       `${balanceText}\n` +
       `\n*Documento para consulta:*\n${documentUrl}\n\n` +
       `_Enviado por ${config?.systemName || 'Atendo One'} em ${new Date().toLocaleString('pt-BR')}_`;
@@ -473,16 +474,6 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={isExportingPdf}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              title="Baixar Laudo de Prestação de Contas em PDF"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Baixar PDF</span>
-            </button>
 
             <button
               type="button"
@@ -556,7 +547,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                 Gastos + Serviços
               </span>
               <span className="text-base font-extrabold text-rose-600 dark:text-rose-400">
-                R$ {totalB.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatBRL(totalB)}
               </span>
             </div>
 
@@ -565,7 +556,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                 Adiantamento Recebido
               </span>
               <span className="text-base font-extrabold text-slate-900 dark:text-white">
-                R$ {currentAdvance.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatBRL(currentAdvance)}
               </span>
             </div>
 
@@ -574,7 +565,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                 {isDevolver ? '🟢 Saldo a Devolver' : '🟡 Reembolso a Receber'}
               </span>
               <span className={`text-base font-black ${isDevolver ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                R$ {Math.abs(balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatBRL(Math.abs(balance))}
               </span>
             </div>
 
@@ -584,7 +575,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
               </span>
               <span className="text-sm font-extrabold text-slate-800 dark:text-slate-200">
                 {calculatedTotalKm > 0 ? `${calculatedTotalKm} km` : '-'} 
-                {averageKmPerLiter > 0 && <span className="text-xs text-slate-500 block font-normal">{averageKmPerLiter.toFixed(2)} km/L</span>}
+                {averageKmPerLiter > 0 && <span className="text-xs text-slate-500 block font-normal">{formatNumberBR(averageKmPerLiter, 2)} km/L</span>}
               </span>
             </div>
           </div>
@@ -1000,7 +991,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
               <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
                 <div className="p-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-between">
                   <span>Itens Lançados ({items.length})</span>
-                  <span>Total: R$ {totalExpenses.toFixed(2)}</span>
+                  <span>Total: {formatBRL(totalExpenses)}</span>
                 </div>
 
                 {items.length === 0 ? (
@@ -1032,16 +1023,16 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                               </span>
                               {item.establishmentName && (
                                 <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 px-1.5 py-0.5 rounded truncate">
-                                  {item.establishmentName}
+                                  {displayText(item.establishmentName)}
                                 </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
-                              <span>📅 {item.date.split('-').reverse().join('/')}</span>
-                              {item.liters && <span>⛽ {item.liters} L {item.odometerKm ? `(${item.odometerKm} km)` : ''}</span>}
-                              {item.arlaLiters && <span>💧 Arla: {item.arlaLiters} L</span>}
-                              {item.nightsCount && <span>🏨 {item.nightsCount} noite(s)</span>}
-                              {item.transportOrigin && <span>📍 {item.transportOrigin} &gt; {item.transportDestination}</span>}
+                              <span>📅 {formatDateBR(item.date)}</span>
+                              {item.liters ? <span>⛽ {formatNumberBR(item.liters, 1)} L {item.odometerKm ? `(${formatKm(item.odometerKm)})` : ''}</span> : null}
+                              {item.arlaLiters ? <span>💧 Arla: {formatNumberBR(item.arlaLiters, 1)} L</span> : null}
+                              {item.category === 'HOSPEDAGEM' && item.nightsCount ? <span>🏨 {item.nightsCount} {item.nightsCount === 1 ? 'noite' : 'noites'}</span> : null}
+                              {item.transportOrigin ? <span>📍 {displayText(item.transportOrigin)} &gt; {displayText(item.transportDestination)}</span> : null}
                               <span className="font-semibold text-slate-600 dark:text-slate-400">💳 {PAYMENT_METHOD_LABELS[item.paymentMethod] || item.paymentMethod}</span>
                             </div>
                           </div>
@@ -1065,16 +1056,16 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                           )}
 
                           <span className="text-xs font-black text-rose-600 dark:text-rose-400">
-                            R$ {item.amount.toFixed(2)}
+                            {formatBRL(item.amount)}
                           </span>
 
                           <button
                             type="button"
                             onClick={() => handleRemoveItem(item.id)}
-                            className="p-1 text-slate-400 hover:text-rose-500 rounded cursor-pointer"
-                            title="Remover Despesa"
+                            className="inline-flex items-center gap-1 p-1 text-xs font-bold text-slate-500 hover:text-rose-500 rounded cursor-pointer"
+                            title="Excluir despesa"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" /> Excluir
                           </button>
                         </div>
                       </div>
@@ -1299,7 +1290,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                       Km Total Rodado
                     </label>
                     <div className="p-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                      {calculatedTotalKm > 0 ? `${calculatedTotalKm.toLocaleString('pt-BR')} km rodados` : 'Informe Km inicial e final'}
+                      {calculatedTotalKm > 0 ? `${formatKm(calculatedTotalKm)} rodados` : 'Informe Km inicial e final'}
                     </div>
                   </div>
                 </div>
@@ -1309,13 +1300,13 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                   <div className="flex items-center gap-2">
                     <Fuel className="w-4 h-4 text-emerald-600" />
                     <span className="text-slate-700 dark:text-slate-300 font-semibold">
-                      Combustível Total Lançado: <strong>{totalLiters.toFixed(1)} L</strong>
+                      Combustível Total Lançado: <strong>{formatNumberBR(totalLiters, 1)} L</strong>
                     </span>
                   </div>
                   <div className="flex items-center gap-2 font-bold text-emerald-700 dark:text-emerald-300">
                     <span>Média de Consumo:</span>
                     <span className="text-sm bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-700">
-                      {averageKmPerLiter > 0 ? `${averageKmPerLiter.toFixed(2)} km/L` : 'Cadastre abastecimentos'}
+                      {averageKmPerLiter > 0 ? `${formatNumberBR(averageKmPerLiter, 2)} km/L` : 'Cadastre abastecimentos'}
                     </span>
                   </div>
                 </div>
@@ -1416,7 +1407,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
 
                     <div className="mt-2">
                       <span className={`text-2xl font-black ${isDevolver ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
-                        R$ {Math.abs(balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {formatBRL(Math.abs(balance))}
                       </span>
                       <p className="text-[10px] text-slate-600 dark:text-slate-400 mt-1">
                         {isDevolver 
@@ -1442,7 +1433,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
                       return (
                         <div key={catKey} className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                           <span className="text-slate-600 dark:text-slate-400 text-[11px] truncate max-w-[120px]">{catName}</span>
-                          <span className="font-bold text-slate-900 dark:text-white">R$ {catTotal.toFixed(2)}</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{formatBRL(catTotal)}</span>
                         </div>
                       );
                     })}
@@ -1478,7 +1469,7 @@ export const TripExpenseModal: React.FC<TripExpenseModalProps> = ({
               className="py-2 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <FileDown className="w-3.5 h-3.5" />
-              <span>Gerar PDF Oficial</span>
+              <span>Baixar PDF</span>
             </button>
 
             <button

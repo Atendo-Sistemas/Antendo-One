@@ -164,20 +164,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const markNotificationAsRead = async (id: string) => {
+    // Otimista: o badge baixa na hora do clique, sem esperar a rede.
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
     try {
       await api.markNotificationRead(id);
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
     } catch (err) {
       console.error('Error marking notification read:', err);
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: false } : n));
     }
   };
 
   const markAllNotificationsAsRead = async () => {
+    const previous = notifications;
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     try {
       await api.markAllNotificationsRead();
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     } catch (err) {
       console.error('Error marking all notifications read:', err);
+      setNotifications(previous);
     }
   };
 

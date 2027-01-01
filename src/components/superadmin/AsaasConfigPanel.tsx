@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck, Webhook } from 'lucide-react';
 import { AsaasConfig, SaaSGlobalConfig, Tenant } from '../../types';
 import { api, userFacingError } from '../../services/api';
+import { billingStatusLabel } from '../../utils/labels';
+import { formatBRL } from '../../utils/format';
 
 interface Props {
   config: SaaSGlobalConfig;
@@ -46,11 +48,11 @@ export const AsaasConfigPanel: React.FC<Props> = ({ config, onUpdateConfig, savi
     try {
       if (action === 'create') {
         const result = await api.createAsaasSubscription({ tenantId: billingTenantId, planId: billingPlanId, cycle: billingCycle, billingType });
-        setBillingMessage(`Assinatura criada: ${result.id} (${result.status || 'PENDENTE'}).`);
+        setBillingMessage(`Assinatura criada: ${result.id} (${billingStatusLabel(result.status || 'PENDING')}).`);
       } else {
         const result = await api.getAsaasSubscription(billingTenantId);
         setSubscriptionView(result);
-        setBillingMessage(result.subscription ? `Status atual: ${result.subscription.status}.` : 'Nenhuma assinatura encontrada para a empresa.');
+        setBillingMessage(result.subscription ? `Status atual: ${billingStatusLabel(result.subscription.status)}.` : 'Nenhuma assinatura encontrada para a empresa. Sem assinatura, nenhuma fatura é gerada para ela.');
       }
     } catch (error: any) { setBillingMessage(userFacingError(error, 'Não foi possível concluir a operação de pagamentos.')); }
     finally { setBillingBusy(false); }
@@ -76,9 +78,15 @@ export const AsaasConfigPanel: React.FC<Props> = ({ config, onUpdateConfig, savi
         <p className="mt-1">Use Sandbox para os testes. A API Asaas usa o cabeçalho <code>access_token</code>; não envie a chave para o navegador nem para logs.</p>
       </div>
 
+      {!draft.enabled && (
+        <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 dark:bg-sky-950/20 dark:border-sky-900/60 p-4 text-xs text-sky-900 dark:text-sky-200">
+          <strong>Pagamentos Asaas desativados.</strong> Nenhuma cobrança ou fatura é gerada enquanto estiver assim, e as empresas veem essa explicação na tela Assinatura com o contato oficial (WhatsApp (17) 3198-1705). Para ativar de verdade: preencha a chave e o token abaixo, marque “Ativar pagamentos Asaas”, salve e só então crie assinaturas. Não ative em produção sem testar em Sandbox antes.
+        </div>
+      )}
+
       <label className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-4 cursor-pointer">
         <input type="checkbox" checked={draft.enabled} onChange={e => update({ enabled: e.target.checked })} />
-        <span><strong className="block text-sm text-slate-800 dark:text-white">Ativar pagamentos Asaas</strong><span className="text-xs text-slate-500">Permite criar cobranças para planos contratados.</span></span>
+        <span><strong className="block text-sm text-slate-800 dark:text-white">Ativar pagamentos Asaas</strong><span className="text-xs text-slate-500">Permite criar cobranças para planos contratados. Só vale depois de salvar.</span></span>
       </label>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -117,13 +125,13 @@ export const AsaasConfigPanel: React.FC<Props> = ({ config, onUpdateConfig, savi
         <div><h4 className="text-sm font-black text-slate-800 dark:text-white">Assinatura recorrente dos planos</h4><p className="text-[11px] text-slate-500 mt-1">A criação só ocorre ao clicar no botão. O status do plano é atualizado pelos webhooks autenticados do Asaas após confirmação da cobrança.</p></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <label className="block font-bold text-slate-600 dark:text-slate-300">Empresa<select value={billingTenantId} onChange={e => setBillingTenantId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"><option value="">Selecione uma empresa</option>{tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}</select></label>
-          <label className="block font-bold text-slate-600 dark:text-slate-300">Plano<select value={billingPlanId} onChange={e => setBillingPlanId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm">{config.plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — R$ {Number(plan.price).toFixed(2)}</option>)}</select></label>
+          <label className="block font-bold text-slate-600 dark:text-slate-300">Plano<select value={billingPlanId} onChange={e => setBillingPlanId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm">{config.plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {formatBRL(plan.price)}/mês</option>)}</select></label>
           <label className="block font-bold text-slate-600 dark:text-slate-300">Ciclo<select value={billingCycle} onChange={e => setBillingCycle(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"><option value="MONTHLY">Mensal</option><option value="QUARTERLY">Trimestral</option><option value="SEMIANNUALLY">Semestral</option><option value="YEARLY">Anual</option></select></label>
           <label className="block font-bold text-slate-600 dark:text-slate-300">Forma de cobrança<select value={billingType} onChange={e => setBillingType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"><option value="PIX">PIX</option><option value="BOLETO">Boleto</option></select><span className="mt-1 block text-[11px] font-normal text-slate-500">Cartão deve ser concluído pelo Checkout Asaas ou por tokenização segura.</span></label>
         </div>
         {billingMessage && <div className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">{billingMessage}</div>}
-        {subscriptionView?.subscription && <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-900/50 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">Assinatura: <strong>{subscriptionView.subscription.id}</strong> · Status: <strong>{subscriptionView.subscription.status}</strong> · Próximo vencimento: {subscriptionView.subscription.nextDueDate || 'não informado'}</div>}
-        <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => void manageSubscription('view')} disabled={billingBusy || !billingTenantId} className="px-4 py-2.5 border border-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold disabled:opacity-50">Consultar status</button><button type="button" onClick={() => void manageSubscription('create')} disabled={billingBusy || !billingTenantId || !billingPlanId || !draft.enabled} className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold disabled:opacity-50">{billingBusy ? 'Processando...' : 'Criar assinatura'}</button></div>
+        {subscriptionView?.subscription && <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 dark:bg-emerald-950/20 dark:border-emerald-900/50 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">Assinatura: <strong>{subscriptionView.subscription.id}</strong> · Status: <strong>{billingStatusLabel(subscriptionView.subscription.status)}</strong> · Próximo vencimento: {subscriptionView.subscription.nextDueDate || 'não informado'}</div>}
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => void manageSubscription('view')} disabled={billingBusy || !billingTenantId} className="px-4 py-2.5 border border-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold disabled:opacity-50">Consultar status</button><button type="button" onClick={() => void manageSubscription('create')} disabled={billingBusy || !billingTenantId || !billingPlanId || !draft.enabled} title={!draft.enabled ? 'Asaas desativado: ative e salve a configuração antes de criar assinatura' : undefined} className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold disabled:opacity-50">{billingBusy ? 'Processando...' : 'Criar assinatura'}</button></div>
       </div>
       {testMessage && <div className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">{testMessage}</div>}
       <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800"><button type="button" onClick={() => void testConnection()} disabled={testing || saving} className="px-4 py-2.5 border border-emerald-200 text-emerald-700 rounded-lg text-xs font-bold disabled:opacity-50">{testing ? 'Testando...' : 'Testar conexão'}</button>

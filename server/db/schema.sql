@@ -190,6 +190,8 @@ CREATE TABLE IF NOT EXISTS trip_expenses (
     reviewed_at TIMESTAMPTZ,
     approved_at TIMESTAMPTZ,
     archived_at TIMESTAMPTZ,
+    public_code TEXT,
+    public_token TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

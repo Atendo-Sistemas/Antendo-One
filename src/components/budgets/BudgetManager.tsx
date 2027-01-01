@@ -1,5 +1,6 @@
 import { confirmDialog } from '../common/feedback';
 import { budgetStatusLabel } from '../../utils/labels';
+import { dedupeById, displayText, formatBRL, formatCnpjBR, formatDateBR, safeNumber } from '../../utils/format';
 import React, { useEffect, useState } from 'react';
 import { budgetApi, clientApi, tenantApi, publicTrackingApi, formatCnpj, normalizeCnpj } from '../../services/api';
 import { Budget, Client, BudgetExpense } from '../../types';
@@ -27,6 +28,7 @@ export const BudgetManager: React.FC = () => {
   const [routeLoading, setRouteLoading] = useState(false);
   const [tenants, setTenants] = useState<any[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState(user?.tenantId || '');
+  const [formOpen, setFormOpen] = useState(false);
   const [preview, setPreview] = useState({ routeCost: 0, expenseTotal: 0, subtotal: 0, taxes: 0, cost: 0, profit: 0, total: 0 });
 
   const refresh = async () => {
@@ -34,8 +36,8 @@ export const BudgetManager: React.FC = () => {
     try {
       const tenantId = isSuperAdmin ? selectedTenantId : undefined;
       const [b, c] = await Promise.all([budgetApi.list(search, tenantId), clientApi.list('', tenantId)]);
-      setItems(b);
-      setClients(c);
+      setItems(dedupeById(Array.isArray(b) ? b : []));
+      setClients(dedupeById(Array.isArray(c) ? c : []));
     } catch (e: any) { setError(e.message); }
     finally { setLoading(false); }
   };
@@ -102,16 +104,16 @@ export const BudgetManager: React.FC = () => {
       const r = await clientApi.lookupCnpj(cnpj, isSuperAdmin ? selectedTenantId : undefined);
       const data = r.data;
       const establishment = data?.estabelecimento || data || {};
-      const c = r.existingClient || await clientApi.create({
-        cnpj: r.cnpj,
-        legalName: data.razao_social || data.razaoSocial || data.legalName || establishment.nome_empresarial || establishment.razao_social,
-        tradeName: establishment.nome_fantasia || establishment.tradeName,
-        email: establishment.email, phone: establishment.telefone1 || establishment.telefone,
-        city: establishment.cidade?.nome || establishment.municipio || data.municipio,
-        state: establishment.estado?.sigla || establishment.uf || data.uf
-      }, isSuperAdmin ? selectedTenantId : undefined);
-      setDraft({ ...draft, clientId: c.id, clientName: c.legalName });
-      await refresh();
+      // Consulta apenas: nenhum cliente é criado/salvo aqui. Os dados só
+      // preenchem o formulário; gravar é ação explícita (Salvar orçamento).
+      if (r.existingClient) {
+        setDraft({ ...draft, clientId: r.existingClient.id, clientName: r.existingClient.legalName });
+        setSuccess('Cliente já cadastrado nesta empresa e selecionado no orçamento. Nada foi salvo pela consulta.');
+      } else {
+        const legalName = data.razao_social || data.razaoSocial || data.legalName || establishment.nome_empresarial || establishment.razao_social || '';
+        setDraft({ ...draft, clientId: undefined, clientName: legalName });
+        setSuccess('Dados do CNPJ consultados e preenchidos no formulário. Nada foi salvo: confira e salve o orçamento quando estiver pronto.');
+      }
     } catch (e: any) { setError(e.message); }
     finally { setCnpjLoading(false); }
   };
@@ -143,7 +145,7 @@ export const BudgetManager: React.FC = () => {
         ...draft,
         origin,
         destination,
-        distanceKm: r.distanceKm,
+        distanceKm: Math.round((safeNumber(r.distanceKm) ?? 0) * 10) / 10,
         // Persist the route geometry so the approved budget and any freight
         // created from it retain the exact Mapbox route.
         routeGeometry: r.geometry || null,
@@ -153,12 +155,17 @@ export const BudgetManager: React.FC = () => {
     finally { setRouteLoading(false); }
   };
 
+  const isConverted = Boolean(selected && (selected.status === 'CONVERTIDO' || (selected as any).convertedFreightId));
   const convert = async () => {
-    if (!selected) return;
+    if (!selected || isConverted) return;
     if (!await confirmDialog('Converter este orçamento em frete? O orçamento ficará marcado como convertido e o frete será criado com os dados dele.', { confirmLabel: 'Converter em frete' })) return;
     try {
       await budgetApi.convert(selected.id);
+      const updated = { ...selected, status: 'CONVERTIDO' as const };
+      setSelected(updated);
+      setDraft(updated);
       await refresh();
+      setSuccess('Orçamento convertido em frete. Ele não pode ser convertido novamente.');
     } catch (e: any) { setError(e.message); }
   };
 
@@ -167,42 +174,26 @@ export const BudgetManager: React.FC = () => {
     const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
     const doc = new JsPDF();
     doc.setFontSize(20);
-    doc.text(`Orçamento #${selected.id.substring(0, 8)}`, 14, 20);
+    doc.text(`Orçamento ${displayText((selected as any).code, '')}`.trim(), 14, 20);
     doc.setFontSize(12);
-    doc.text(`Cliente: ${draft.clientName}`, 14, 30);
-    doc.text(`Data: ${draft.date}`, 14, 38);
+    doc.text(`Cliente: ${displayText(draft.clientName, 'Sem cliente')}`, 14, 30);
+    doc.text(`Data: ${formatDateBR(draft.date)}`, 14, 38);
     autoTable(doc, {
       startY: 50,
       head: [['Item', 'Valor']],
       body: [
-        ['Custo da Rota', `R$ ${preview.routeCost.toFixed(2)}`],
-        ['Despesas', `R$ ${preview.expenseTotal.toFixed(2)}`],
-        ['Impostos', `R$ ${preview.taxes.toFixed(2)}`],
-        ['Lucro Estimado', `R$ ${preview.profit.toFixed(2)}`],
-        ['Total Geral', `R$ ${preview.total.toFixed(2)}`]
+        ['Custo da Rota', formatBRL(preview.routeCost)],
+        ['Despesas', formatBRL(preview.expenseTotal)],
+        ['Impostos', formatBRL(preview.taxes)],
+        ['Lucro Estimado', formatBRL(preview.profit)],
+        ['Total Geral', formatBRL(preview.total)]
       ],
     });
-    doc.save(`orcamento-${selected.id.substring(0, 8)}.pdf`);
+    doc.save(`orcamento-${displayText((selected as any).code, 'orcamento').replace(/[^\w-]+/g, '-')}.pdf`);
   };
 
-  const printPdf = async () => {
-    if (!selected) return;
-    const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
-    const doc = new JsPDF();
-    doc.setFontSize(20);
-    doc.text(`Orçamento #${selected.id.substring(0, 8)}`, 14, 20);
-    doc.setFontSize(12);
-    doc.text(`Cliente: ${draft.clientName}`, 14, 30);
-    autoTable(doc, {
-      startY: 40,
-      head: [['Resumo Financeiro', 'Valor']],
-      body: [['Total', `R$ ${preview.total.toFixed(2)}`]],
-    });
-    doc.autoPrint();
-    window.open(doc.output('bloburl'), '_blank');
-  };
 
-  const brl = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
+  const brl = (v: unknown) => formatBRL(v);
 
   const addExpense = () => {
     setDraft({ ...draft, expenses: [...(draft.expenses || []), { id: crypto.randomUUID(), description: 'Nova despesa', quantity: 1, unitPrice: 0 }] });
@@ -283,7 +274,7 @@ export const BudgetManager: React.FC = () => {
           <p className="text-xs font-black uppercase tracking-widest text-indigo-600">Comercial</p>
           <h1 className="text-2xl font-black">Orçamentos</h1>
         </div>
-        <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(''); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">
+        <button onClick={() => { setSelected(null); setDraft({ ...empty, date: new Date().toISOString().substring(0, 10) }); setSuccess(''); setError(''); setCnpj(''); if (isSuperAdmin) setSelectedTenantId(user?.tenantId || ''); setFormOpen(true); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">
           Novo orçamento
         </button>
       </div>
@@ -291,7 +282,7 @@ export const BudgetManager: React.FC = () => {
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
       {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/30 dark:bg-emerald-950/20 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{success}</div>}
 
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+      <div className={`grid gap-6 ${formOpen ? 'lg:grid-cols-[280px_1fr]' : 'lg:grid-cols-[minmax(280px,560px)]'}`}>
         <div className="space-y-2">
           <div className="flex gap-2">
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar orçamento..." className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 text-sm" />
@@ -313,8 +304,8 @@ export const BudgetManager: React.FC = () => {
               ) : (
                 <>
                   <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Nenhum orçamento cadastrado ainda.</p>
-                  <p className="text-xs text-slate-500">Crie o primeiro orçamento pelo formulário ao lado: escolha o cliente, informe origem e destino e calcule a rota.</p>
-                  <button onClick={() => { setSelected(null); setDraft(empty); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(''); }} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Novo orçamento</button>
+                  <p className="text-xs text-slate-500">Clique em Novo orçamento, escolha o cliente, informe origem e destino e calcule a rota.</p>
+                  <button onClick={() => { setSelected(null); setDraft({ ...empty, date: new Date().toISOString().substring(0, 10) }); setSuccess(''); setError(''); setCnpj(''); if (isSuperAdmin) setSelectedTenantId(user?.tenantId || ''); setFormOpen(true); }} className="min-h-11 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700">Novo orçamento</button>
                 </>
               )}
             </div>
@@ -322,31 +313,37 @@ export const BudgetManager: React.FC = () => {
             items.map(item => (
               <button
                 key={item.id}
-                onClick={() => { setSelected(item); setDraft(item); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(item.tenantId || ''); }}
+                onClick={() => { setSelected(item); setDraft(item); setSuccess(''); if (isSuperAdmin) setSelectedTenantId(item.tenantId || ''); setFormOpen(true); }}
                 className={`w-full rounded-xl border p-3 text-left cursor-pointer transition-colors ${selected?.id === item.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
               >
                 <div className="font-bold flex items-center justify-between">
-                  {item.clientName || 'Sem cliente'}
+                  {displayText(item.clientName, 'Sem cliente')}
                   <span className="text-[10px] uppercase bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{budgetStatusLabel(item.status)}</span>
                 </div>
                 <div className="text-xs text-slate-500 mt-1">
-                  {item.origin.city} → {item.destination.city}
+                  {displayText(item.origin?.city)} → {displayText(item.destination?.city)}
                 </div>
-                <div className="text-xs font-bold text-emerald-600 mt-1">{brl(item.totalValue)}</div>
+                <div className="text-xs font-bold text-emerald-600 mt-1">{brl((item as any).financials?.totalFreight ?? (item as any).totalValue)}</div>
               </button>
             ))
           )}
         </div>
 
+        {formOpen && (
         <div className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 p-5 shadow-sm space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-black">{selected ? 'Editar orçamento' : 'Novo orçamento'}</h2>
+            <button type="button" onClick={() => { setFormOpen(false); setSelected(null); setDraft(empty); setSuccess(''); setError(''); }} className="min-h-11 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">Cancelar e voltar</button>
+          </div>
+          {isConverted && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-300">Este orçamento já foi convertido em frete e não pode ser convertido novamente.</p>}
           <div className="grid gap-4 md:grid-cols-2">
             {isSuperAdmin && (
               <label htmlFor="orcamento-campo-21" className="text-sm font-semibold">Empresa do orçamento
                 <select id="orcamento-campo-21" value={selectedTenantId} onChange={e => { const tenantId = e.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); setSelected(null); setDraft({ ...empty, tenantId }); setCnpj(''); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" inputMode="numeric">
                   <option value="">Selecione a empresa</option>
-                  {tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.legalName || tenant.name} · {tenant.cnpj}</option>)}
+                  {tenants.map(tenant => <option key={tenant.id} value={tenant.id}>{displayText(tenant.legalName || tenant.name)} · {formatCnpjBR(tenant.cnpj)}</option>)}
                 </select>
-                <span className="mt-1 block text-xs font-normal text-slate-500">O CNPJ será cadastrado somente nesta empresa.</span>
+                <span className="mt-1 block text-xs font-normal text-slate-500">A consulta de CNPJ usa somente esta empresa e não salva nada sozinha.</span>
               </label>
             )}
             <label htmlFor="orcamento-campo-20" className="text-sm font-semibold">Cliente
@@ -355,7 +352,7 @@ export const BudgetManager: React.FC = () => {
                 setDraft({ ...draft, clientId: c?.id || undefined, clientName: c?.legalName || draft.clientName });
               }} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
                 <option value="">Selecione ou informe abaixo</option>
-                {clients.map(client => <option key={client.id} value={client.id}>{client.legalName} · {client.cnpj}</option>)}
+                {clients.map(client => <option key={client.id} value={client.id}>{displayText(client.legalName)} · {formatCnpjBR(client.cnpj)}</option>)}
               </select>
               <input value={draft.clientName || ''} onChange={e => setDraft({ ...draft, clientId: undefined, clientName: e.target.value })} placeholder="Nome manual" className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
             </label>
@@ -364,9 +361,10 @@ export const BudgetManager: React.FC = () => {
               <div className="mt-1 flex gap-2">
                 <input id="orcamento-campo-19" value={cnpj} onChange={e => setCnpj(formatCnpj(e.target.value))} inputMode="numeric" maxLength={18} placeholder="00.000.000/0000-00" className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2" />
                 <button type="button" onClick={() => void lookupClient()} disabled={cnpjLoading} className="rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer hover:bg-indigo-700">
-                  {cnpjLoading ? 'Consultando…' : 'Consultar e salvar'}
+                  {cnpjLoading ? 'Consultando…' : 'Consultar CNPJ'}
                 </button>
               </div>
+              <span className="mt-1 block text-xs font-normal text-slate-500">O botão só consulta e preenche o formulário. Nada é salvo até você salvar o orçamento.</span>
             </label>
 
             <label htmlFor="orcamento-campo-18" className="text-sm font-semibold">Data
@@ -506,10 +504,10 @@ export const BudgetManager: React.FC = () => {
             <label htmlFor="orcamento-campo-3" className="text-sm font-semibold">Lucro Previsto ({draft.profitType === 'FIXO' ? 'R$' : '%'})
               <input id="orcamento-campo-3" type="number" value={draft.profitValue || 0} onChange={e => setDraft({ ...draft, profitValue: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
-            <label htmlFor="orcamento-campo-2" className="text-sm font-semibold">Valor Passado ao Motorista
+            <label htmlFor="orcamento-campo-2" className="text-sm font-semibold">Valor informado ao motorista (R$)
               <input id="orcamento-campo-2" type="number" value={draft.driverPassed || 0} onChange={e => setDraft({ ...draft, driverPassed: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
-            <label htmlFor="orcamento-campo-1" className="text-sm font-semibold">Valor Pago ao Motorista
+            <label htmlFor="orcamento-campo-1" className="text-sm font-semibold">Valor pago ao motorista (R$)
               <input id="orcamento-campo-1" type="number" value={draft.driverPaid || 0} onChange={e => setDraft({ ...draft, driverPaid: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2"  inputMode="decimal" />
             </label>
           </div>
@@ -536,7 +534,7 @@ export const BudgetManager: React.FC = () => {
               <strong className="block text-sm">{brl(preview.profit)}</strong>
             </div>
             <div className="col-span-2 md:col-span-1 border-t md:border-t-0 md:border-l border-slate-700 pt-2 md:pt-0 md:pl-4">
-              <span className="text-xs text-emerald-300">Total do Frete</span>
+              <span className="text-xs text-emerald-300">Valor cobrado do cliente (total do frete)</span>
               <strong className="block text-lg text-emerald-300">{brl(preview.total)}</strong>
             </div>
           </div>
@@ -546,14 +544,15 @@ export const BudgetManager: React.FC = () => {
               {saving ? 'Salvando…' : 'Salvar Orçamento'}
             </button>
             
+            <button type="button" onClick={() => { setFormOpen(false); setSelected(null); setDraft(empty); setSuccess(''); setError(''); }} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              Cancelar
+            </button>
             {selected && (
               <>
                 <button onClick={downloadPdf} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
                   Baixar PDF
                 </button>
-                <button onClick={printPdf} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                  Imprimir
-                </button>
+                {!isConverted && <>
                 <div className="h-10 w-px bg-slate-200 dark:bg-slate-700 mx-1 hidden md:block"></div>
                 <button onClick={() => status('EM_ANALISE')} className="rounded-xl border border-blue-200 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-400 px-4 py-2 text-sm font-bold cursor-pointer hover:bg-blue-100">
                   Enviar para Análise
@@ -564,10 +563,12 @@ export const BudgetManager: React.FC = () => {
                 <button onClick={convert} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white cursor-pointer hover:bg-indigo-700 shadow-sm ml-auto">
                   Converter em Frete
                 </button>
+                </>}
               </>
             )}
           </div>
         </div>
+        )}
       </div>
     </section>
   );

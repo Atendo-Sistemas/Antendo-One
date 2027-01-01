@@ -5,6 +5,7 @@ import { FormDefinition, Freight, Tenant, TenantReportTemplate } from '../../typ
 import { api, isOfflineMode } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { generateChecklistPdf } from '../../utils/checklistPdfGenerator';
+import { displayText, formatCnpjBR, formatDateTimeBR } from '../../utils/format';
 import { scanQrAndBarcodeFromCanvas, parseBrazilianPlateFromText } from '../../utils/barcodeAndPlateScanner';
 import { compressImageFile } from '../../utils/imageCompression';
 import {
@@ -43,6 +44,8 @@ import {
 interface EloLogChecklistModalProps {
   form?: FormDefinition;
   freightId?: string;
+  /** Prévia (Testar): não grava, não envia, não carrega resposta existente. */
+  previewOnly?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -83,6 +86,7 @@ export const maskPhone = (phone: string): string => {
 export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   form,
   freightId,
+  previewOnly = false,
   onClose,
   onSuccess
 }) => {
@@ -250,6 +254,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
 
   // Load freight context and existing form responses if available
   useEffect(() => {
+    if (previewOnly) return;
     if (freightId) {
       setLoadingFreight(true);
       api.getFreight(freightId)
@@ -279,7 +284,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
             setExistingResponseId(latest.id);
             if (latest.stage) setFormStage(latest.stage);
             if (latest.updatedAt || latest.createdAt) {
-              setLastSavedAt(new Date(latest.updatedAt || latest.createdAt).toLocaleString('pt-BR'));
+              setLastSavedAt(formatDateTimeBR(latest.updatedAt || latest.createdAt));
             }
 
             const ans = latest.answers || {};
@@ -535,6 +540,10 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
 
   // SALVAR RASCUNHO / RETIRADA (1ª ETAPA)
   const handleSaveDraft = async () => {
+    if (previewOnly) {
+      notify('Prévia: nada foi gravado. O envio fica desabilitado no teste do formulário.');
+      return;
+    }
     setSavingDraft(true);
     try {
       const answers = buildAnswersPayload(true);
@@ -605,6 +614,10 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
   // SUBMISSAO FINAL / ENTREGA (2ª ETAPA)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (previewOnly) {
+      notify('Prévia: nada foi gravado. O envio fica desabilitado no teste do formulário.');
+      return;
+    }
     if (!destinoAssinado) {
       notify('Por favor, colete a assinatura de entrega (Destino) antes de concluir a vistoria final.');
       return;
@@ -724,6 +737,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
 
   // PDF Export and WhatsApp Share Flow
   const handleExportPdf = async (action: 'DOWNLOAD' | 'PRINT' | 'SHARE_WHATSAPP') => {
+    if (previewOnly) { notify('Prévia: PDF e WhatsApp desabilitados, nada foi enviado.'); return; }
     setIsExportingPdf(true);
     try {
       const answers = buildAnswersPayload(formStage !== 'COMPLETO');
@@ -980,6 +994,12 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
           onChange={handleFileInputChange} 
         />
 
+        {previewOnly && (
+          <p role="status" className="shrink-0 bg-amber-100 px-4 py-2 text-center text-xs font-bold text-amber-900">
+            Prévia do checklist — preencha para testar, mas salvar e enviar estão desabilitados e nada será gravado.
+          </p>
+        )}
+
         {/* Modal Top Bar */}
         <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -1038,7 +1058,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
             <button
               type="button"
               onClick={handleSaveDraft}
-              disabled={savingDraft || submitting}
+              disabled={previewOnly || savingDraft || submitting}
               className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
               title="Salvar respostas preenchidas no banco de dados"
             >
@@ -1050,6 +1070,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
             <button
               type="button"
               onClick={() => handleExportPdf('SHARE_WHATSAPP')}
+              disabled={previewOnly}
               className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
               title="Compartilhar Laudo PDF via WhatsApp"
             >
@@ -1059,6 +1080,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
 
             <button
               onClick={() => handleExportPdf('PRINT')}
+              disabled={previewOnly}
               className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
               title="Imprimir Modelo de Talão"
             >
@@ -1151,7 +1173,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
               </div>
               <div className="shrink-0 text-right font-mono text-[11px] text-emerald-300">
                 {origemDataAssinatura && (
-                  <span>Assinado em: {new Date(origemDataAssinatura).toLocaleDateString()} às {new Date(origemDataAssinatura).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span>Assinado em: {formatDateTimeBR(origemDataAssinatura)}</span>
                 )}
               </div>
             </div>
@@ -1195,7 +1217,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     {reportCompanyName}
                   </h2>
                   <p className="text-[11px] text-slate-600 font-semibold">
-                    CNPJ: {reportCompany?.cnpj || 'Não informado'}
+                    CNPJ: {reportCompany?.cnpj ? formatCnpjBR(reportCompany.cnpj) : 'Não informado'}
                   </p>
                   <p className="text-[11px] text-slate-600">
                     {reportCompany ? `${reportCompany.address}, ${reportCompany.number} - CEP ${reportCompany.zipCode} - ${reportCompany.city}/${reportCompany.state}` : 'Endereço cadastrado da empresa responsável'}
@@ -1906,7 +1928,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     </span>
                     {origemDataAssinatura && (
                       <span className="text-[10px] text-slate-500 font-mono">
-                        {new Date(origemDataAssinatura).toLocaleTimeString('pt-BR')}
+                        {formatDateTimeBR(origemDataAssinatura)}
                       </span>
                     )}
                   </div>
@@ -2022,7 +2044,7 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
                     </span>
                     {destinoDataAssinatura && (
                       <span className="text-[10px] text-slate-500 font-mono">
-                        {new Date(destinoDataAssinatura).toLocaleTimeString('pt-BR')}
+                        {formatDateTimeBR(destinoDataAssinatura)}
                       </span>
                     )}
                   </div>
@@ -2135,23 +2157,23 @@ export const EloLogChecklistModal: React.FC<EloLogChecklistModalProps> = ({
             <button
               type="button"
               onClick={handleSaveDraft}
-              disabled={savingDraft || submitting}
+              disabled={previewOnly || savingDraft || submitting}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition-colors"
               title="Grava os dados de saída e a assinatura de retirada no banco e dispara comprovante"
             >
               <Save className="w-4 h-4" />
-              <span>{savingDraft ? 'Gravando no Banco...' : 'Salvar Etapa (Completar no Término)'}</span>
+              <span>{previewOnly ? 'Prévia — salvar desabilitado' : savingDraft ? 'Gravando...' : 'Salvar Etapa (Completar no Término)'}</span>
             </button>
 
             {/* BOTAO CONCLUIR VISTORIA FINAL */}
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={submitting || savingDraft}
+              disabled={previewOnly || submitting || savingDraft}
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition-colors"
             >
               <Check className="w-4 h-4" />
-              <span>{submitting ? 'Finalizando...' : 'Concluir Vistoria Final'}</span>
+              <span>{previewOnly ? 'Prévia — envio desabilitado' : submitting ? 'Finalizando...' : 'Concluir Vistoria Final'}</span>
             </button>
           </div>
         </div>

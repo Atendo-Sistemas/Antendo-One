@@ -131,3 +131,16 @@ tbody tr { border-top: 1px solid rgb(100 116 139 / 0.15); }
 .section-title { font-size: 1rem; font-weight: 800; line-height: 1.3; }
 .empty-state { padding: 2rem 1rem; text-align: center; color: #64748b; font-size: 0.875rem; }
 .dark .empty-state { color: #94a3b8; }
+
+/* ===== Páginas públicas (prefixo pub-) =====
+   Input/select com ícone à esquerda: a regra global de padding acima tem
+   especificidade maior que o pl-* do Tailwind e fazia o ícone sobrepor o
+   placeholder. Esta classe garante o respiro do ícone. */
+input.pub-input-icon, select.pub-input-icon { padding-left: 2.75rem !important; }
+/* Hierarquia visível do conteúdo público/legal (H2 de seção, H3 de subseção). */
+.pub-content-body h2 { font-size: 1.25rem; font-weight: 800; line-height: 1.3; margin: 1.75rem 0 0.5rem; }
+.pub-content-body h3 { font-size: 1.05rem; font-weight: 700; line-height: 1.35; margin: 1.25rem 0 0.4rem; }
+.pub-content-body p { margin: 0.5rem 0; line-height: 1.65; }
+.pub-content-body ul, .pub-content-body ol { margin: 0.5rem 0 0.5rem 1.25rem; line-height: 1.65; }
+.pub-content-body ul { list-style: disc; }
+.pub-content-body ol { list-style: decimal; }

@@ -95,6 +95,8 @@ export const expenseStatusLabel = (value?: string | null) => pick({
   APROVADO: 'Aprovado',
   RECUSADO: 'Recusado',
   PAGO: 'Pago',
+  QUITADO: 'Quitado',
+  REJEITADO: 'Rejeitado',
 }, value);
 
 export const roleLabel = (value?: string | null) => pick({
@@ -141,4 +143,53 @@ export const linkStatusLabel = (value?: string | null) => pick({
   APROVADO: 'Aprovado',
   RECUSADO: 'Recusado',
   BLOQUEADO: 'Bloqueado',
+}, value);
+
+export const freightStatusLabel = (value?: string | null) => pick({
+  RASCUNHO: 'Rascunho',
+  AGUARDANDO_APROVACAO: 'Aguardando aprovação',
+  APROVADO: 'Aprovado',
+  PUBLICADO: 'Publicado',
+  DISPONIVEL: 'Disponível',
+  RESERVADO: 'Reservado',
+  EM_COLETA: 'Em coleta',
+  COLETADO: 'Coletado',
+  EM_TRANSITO: 'Em trânsito',
+  ENTREGUE: 'Entregue',
+  FINALIZADO: 'Finalizado',
+  CANCELADO: 'Cancelado',
+}, value);
+
+/** Momento do frete em que o formulário/checklist é pedido. */
+export const formTriggerLabel = (value?: string | null) => pick({
+  DURANTE_COLETA: 'Durante a coleta',
+  EM_TRANSITO: 'Durante o transporte',
+  NA_ENTREGA: 'Na entrega',
+  FINALIZACAO: 'Na finalização',
+  MANUAL: 'Preenchimento manual',
+}, value);
+
+export const formCategoryLabel = (value?: string | null) => pick({
+  CHECKLIST_COLETA: 'Checklist de coleta',
+  CHECKLIST_ENTREGA: 'Checklist de entrega',
+  CHECKLIST: 'Checklist',
+  VISTORIA: 'Vistoria',
+  OCORRENCIA: 'Ocorrência',
+  COMPROVANTE: 'Comprovante',
+  OUTRO: 'Outro',
+}, value);
+
+export const formFieldTypeLabel = (value?: string | null) => pick({
+  text: 'Texto',
+  textarea: 'Texto longo',
+  number: 'Número',
+  email: 'E-mail',
+  phone: 'Telefone',
+  date: 'Data',
+  time: 'Hora',
+  select: 'Lista de opções',
+  radio: 'Escolha única',
+  checkbox: 'Múltipla escolha',
+  photo: 'Foto',
+  signature: 'Assinatura',
 }, value);

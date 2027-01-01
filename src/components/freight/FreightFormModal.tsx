@@ -1,4 +1,5 @@
 import { budgetStatusLabel } from '../../utils/labels';
+import { displayText, formatCnpjBR, formatKm, safeNumber } from '../../utils/format';
 import { useModalA11y } from '../common/useModalA11y';
 import React, { useState, useEffect } from 'react';
 import { api, budgetApi, tenantApi } from '../../services/api';
@@ -6,7 +7,7 @@ import { useSaaS } from '../../context/SaaSContext';
 import { useAuth } from '../../context/AuthContext';
 import { CepLookupField } from '../common/CepLookupField';
 import { VehicleType, CargoType, PaymentMethod, BodyType, Freight, OperationType, CompanyVehicle, Vehicle, Budget, Tenant } from '../../types';
-import { Truck, MapPin, DollarSign, Calendar, Package, X, Sparkles, AlertCircle, Split } from 'lucide-react';
+import { Truck, MapPin, DollarSign, Calendar, Package, X, AlertCircle, Split } from 'lucide-react';
 
 interface FreightFormModalProps {
   isOpen: boolean;
@@ -24,7 +25,10 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
   const [availableTenants, setAvailableTenants] = useState<Tenant[]>([]);
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const effectiveTenantId = isSuperAdmin ? selectedTenantId : tenant?.id || '';
-  const allowedOps = tenant?.allowedOperations || ['CARGA_GERAL'];
+  const contextTenant = isSuperAdmin
+    ? availableTenants.find(item => item.id === selectedTenantId)
+    : tenant;
+  const allowedOps = contextTenant?.allowedOperations || (isSuperAdmin ? ['CARGA_GERAL'] : tenant?.allowedOperations || ['CARGA_GERAL']);
 
   const fCargoDesc = getField('freightForm', 'cargoDescription') || { label: 'Descrição da Carga', placeholder: 'Ex: Carga de milho ensacado', enabled: true, required: true };
   const fCargoType = getField('freightForm', 'cargoType') || { label: 'Tipo de Carga', placeholder: 'Selecione o tipo', enabled: true, required: true };
@@ -50,27 +54,23 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
   const [error, setError] = useState<string | null>(null);
 
   // Form State
-  const [originCity, setOriginCity] = useState('São José do Rio Preto');
-  const [originState, setOriginState] = useState('SP');
-  const [originZip, setOriginZip] = useState('15015-000');
-  const [originNeighborhood, setOriginNeighborhood] = useState('Centro');
-  const [originAddress, setOriginAddress] = useState('Av. Alberto Andaló');
-  const [originNumber, setOriginNumber] = useState('3100');
-  const [originDate, setOriginDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [originTimeWindow, setOriginTimeWindow] = useState('08:00 às 12:00');
+  const [originCity, setOriginCity] = useState('');
+  const [originState, setOriginState] = useState('');
+  const [originZip, setOriginZip] = useState('');
+  const [originNeighborhood, setOriginNeighborhood] = useState('');
+  const [originAddress, setOriginAddress] = useState('');
+  const [originNumber, setOriginNumber] = useState('');
+  const [originDate, setOriginDate] = useState('');
+  const [originTimeWindow, setOriginTimeWindow] = useState('');
 
-  const [destCity, setDestCity] = useState('São Paulo');
-  const [destState, setDestState] = useState('SP');
-  const [destZip, setDestZip] = useState('01001-000');
-  const [destNeighborhood, setDestNeighborhood] = useState('Bela Vista');
-  const [destAddress, setDestAddress] = useState('Av. Paulista');
-  const [destNumber, setDestNumber] = useState('1000');
-  const [destDate, setDestDate] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() + 1);
-    return date.toISOString().split('T')[0];
-  });
-  const [destTimeWindow, setDestTimeWindow] = useState('14:00 às 18:00');
+  const [destCity, setDestCity] = useState('');
+  const [destState, setDestState] = useState('');
+  const [destZip, setDestZip] = useState('');
+  const [destNeighborhood, setDestNeighborhood] = useState('');
+  const [destAddress, setDestAddress] = useState('');
+  const [destNumber, setDestNumber] = useState('');
+const [destDate, setDestDate] = useState('');
+  const [destTimeWindow, setDestTimeWindow] = useState('');
 
   const [operationType, setOperationType] = useState<OperationType>(
     freightToEdit?.operationType || (allowedOps.includes('CARGA_GERAL') ? 'CARGA_GERAL' : 'LOGISTICA_VEICULOS')
@@ -78,35 +78,35 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
   const [clientRevenue, setClientRevenue] = useState('');
   const [driverCost, setDriverCost] = useState('');
 
-  const [cargoDesc, setCargoDesc] = useState('Carga geral paletizada - Peças automotivas');
+  const [cargoDesc, setCargoDesc] = useState('');
   const [cargoType, setCargoType] = useState<CargoType>(allowedOps.includes('CARGA_GERAL') ? 'GERAL' : 'VEICULO');
   const isVehicleCargo = cargoType === 'VEICULO';
-  const [weightKg, setWeightKg] = useState('8500');
-  const [volumeCount, setVolumeCount] = useState('16');
-  const [cargoNotes, setCargoNotes] = useState('Carga com NF e Manifesto emitidos. Carga segurada.');
+  const [weightKg, setWeightKg] = useState('');
+  const [volumeCount, setVolumeCount] = useState('');
+  const [cargoNotes, setCargoNotes] = useState('');
   
   // Detalhes da Carga / Veículo Transportado
   const [vehicleProduct, setVehicleProduct] = useState('');
   const [chassis, setChassis] = useState('');
   const [nfVehicleSale, setNfVehicleSale] = useState('');
   const [nfFacchini, setNfFacchini] = useState('');
-  const [trackerStatus, setTrackerStatus] = useState('INSTALADO');
-  const [platesStatus, setPlatesStatus] = useState('S/ PLACA');
+  const [trackerStatus, setTrackerStatus] = useState('');
+  const [platesStatus, setPlatesStatus] = useState('');
 
   const [vehicleType, setVehicleType] = useState<VehicleType>('TRUCK');
   const [vehicleTypeManual, setVehicleTypeManual] = useState('');
-  const [vehicleBrand, setVehicleBrand] = useState('Volkswagen');
+  const [vehicleBrand, setVehicleBrand] = useState('');
   const [otherVehicleBrand, setOtherVehicleBrand] = useState('');
   const [bodyType, setBodyType] = useState<BodyType>('BAU');
   const [otherBodyType, setOtherBodyType] = useState('');
-  const [minCapacityKg, setMinCapacityKg] = useState('8000');
+  const [minCapacityKg, setMinCapacityKg] = useState('');
 
-  const [price, setPrice] = useState('1850.00');
+  const [price, setPrice] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('PIX');
-  const [tollIncluded, setTollIncluded] = useState(true);
-  const [paymentNotes, setPaymentNotes] = useState('70% adiantamento no carregamento e 30% na entrega.');
+  const [tollIncluded, setTollIncluded] = useState(false);
+  const [paymentNotes, setPaymentNotes] = useState('');
 
-  const [publishImmediately, setPublishImmediately] = useState(true);
+  const [publishImmediately, setPublishImmediately] = useState(false);
   const [companyVehicles, setCompanyVehicles] = useState<CompanyVehicle[]>([]);
   const [companyDrivers, setCompanyDrivers] = useState<any[]>([]);
   const [driverVehicles, setDriverVehicles] = useState<Vehicle[]>([]);
@@ -138,7 +138,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
     if (isOpen && isSuperAdmin) {
       tenantApi.listTenants().then(result => {
         setAvailableTenants(result);
-        setSelectedTenantId(current => current || freightToEdit?.tenantId || result[0]?.id || '');
+        // Empresa do formulário = contexto atual; nunca a primeira da lista.
+        setSelectedTenantId(freightToEdit?.tenantId || (tenant?.id && result.some(item => item.id === tenant.id) ? tenant.id : ''));
       }).catch(() => setAvailableTenants([]));
     } else if (!isOpen) {
       setAvailableTenants([]);
@@ -159,7 +160,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       setOriginAddress(freightToEdit.origin.address);
       setOriginNumber(freightToEdit.origin.number);
       setOriginDate(freightToEdit.origin.date);
-      setOriginTimeWindow(freightToEdit.origin.timeWindow || '08:00 às 12:00');
+      setOriginTimeWindow(freightToEdit.origin.timeWindow || '');
 
       setDestCity(freightToEdit.destination.city);
       setDestState(freightToEdit.destination.state);
@@ -168,7 +169,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       setDestAddress(freightToEdit.destination.address);
       setDestNumber(freightToEdit.destination.number);
       setDestDate(freightToEdit.destination.date);
-      setDestTimeWindow(freightToEdit.destination.timeWindow || '14:00 às 18:00');
+      setDestTimeWindow(freightToEdit.destination.timeWindow || '');
 
       setOperationType(freightToEdit.operationType || 'CARGA_GERAL');
       if (freightToEdit.payment.clientRevenue) setClientRevenue(String(freightToEdit.payment.clientRevenue));
@@ -176,15 +177,15 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
 
       setCargoDesc(freightToEdit.cargo.description);
       setCargoType(freightToEdit.cargo.type);
-      setWeightKg(String(freightToEdit.cargo.weightKg));
-      setVolumeCount(String(freightToEdit.cargo.volumeCount || 1));
+      setWeightKg(freightToEdit.cargo.weightKg ? String(freightToEdit.cargo.weightKg) : '');
+      setVolumeCount(freightToEdit.cargo.volumeCount ? String(freightToEdit.cargo.volumeCount) : '');
       setCargoNotes(freightToEdit.cargo.notes || '');
       setVehicleProduct(freightToEdit.cargo.vehicleProduct || '');
       setChassis(freightToEdit.cargo.chassis || '');
       setNfVehicleSale(freightToEdit.cargo.nfVehicleSale || '');
       setNfFacchini(freightToEdit.cargo.nfFacchini || '');
-      setTrackerStatus(freightToEdit.cargo.trackerStatus || 'INSTALADO');
-      setPlatesStatus(freightToEdit.cargo.platesStatus || 'S/ PLACA');
+      setTrackerStatus(freightToEdit.cargo.trackerStatus || '');
+      setPlatesStatus(freightToEdit.cargo.platesStatus || '');
 
       setVehicleType(freightToEdit.requirements.vehicleType);
       setVehicleTypeManual(String(freightToEdit.requirements.vehicleType || ''));
@@ -200,7 +201,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       }
       setBodyType(freightToEdit.requirements.bodyTypeRequired || 'BAU');
       setOtherBodyType(freightToEdit.requirements.bodyTypeOther || '');
-      setMinCapacityKg(String(freightToEdit.requirements.minCapacityKg || 5000));
+      setMinCapacityKg(freightToEdit.requirements.minCapacityKg ? String(freightToEdit.requirements.minCapacityKg) : '');
 
       setPrice(String(freightToEdit.payment.price));
       setPaymentMethod(freightToEdit.payment.paymentMethod);
@@ -212,15 +213,24 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       setPublicListingEnabled(freightToEdit.publicListingEnabled === true);
       setPublicPriceVisibleToRegistered(freightToEdit.publicPriceVisibleToRegistered !== false);
       setPublicInterestEnabled(freightToEdit.publicInterestEnabled !== false);
+      setPublishImmediately(['PUBLICADO', 'DISPONIVEL'].includes(freightToEdit.status));
       setSelectedBudgetId(String(freightToEdit.customData?.budgetId || ''));
       setOriginCoordinates({ lat: freightToEdit.origin.lat, lng: freightToEdit.origin.lng, mapboxPlaceId: freightToEdit.origin.mapboxPlaceId });
       setDestinationCoordinates({ lat: freightToEdit.destination.lat, lng: freightToEdit.destination.lng, mapboxPlaceId: freightToEdit.destination.mapboxPlaceId });
     } else if (isOpen) {
-      // Reset form if opening for a new freight
-      const date = new Date();
-      setOriginDate(date.toISOString().split('T')[0]);
-      date.setDate(date.getDate() + 1);
-      setDestDate(date.toISOString().split('T')[0]);
+      // Novo frete abre vazio: nenhum exemplo pré-preenchido e
+      // "publicar imediatamente" desmarcado.
+      setOriginCity(''); setOriginState(''); setOriginZip(''); setOriginAddress(''); setOriginNumber('');
+      setOriginDate(''); setOriginTimeWindow('');
+      setDestCity(''); setDestState(''); setDestZip(''); setDestAddress(''); setDestNumber('');
+      setDestDate(''); setDestTimeWindow('');
+      setCargoDesc(''); setWeightKg(''); setVolumeCount(''); setCargoNotes('');
+      setVehicleProduct(''); setChassis(''); setNfVehicleSale(''); setNfFacchini('');
+      setTrackerStatus(''); setPlatesStatus('');
+      setVehicleBrand(''); setOtherVehicleBrand(''); setOtherBodyType(''); setMinCapacityKg('');
+      setPrice(''); setTollIncluded(false); setPaymentNotes('');
+      setPublishImmediately(false);
+      setRouteDistanceKm(null); setRouteGeometry(null); setMapboxMessage(''); setError(null);
       setOperationType(allowedOps.includes('CARGA_GERAL') ? 'CARGA_GERAL' : 'LOGISTICA_VEICULOS');
       setCargoType(allowedOps.includes('CARGA_GERAL') ? 'GERAL' : 'VEICULO');
       setClientRevenue('');
@@ -229,6 +239,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       setTargetedDriverId('');
       setTargetedVehicleId('');
       setVehicleTypeManual('');
+      setVehicleType('TRUCK'); setBodyType('BAU'); setPaymentMethod('PIX');
+      setAddressSuggestions({ side: 'origin', items: [] });
       setPublicListingEnabled(false);
       setPublicPriceVisibleToRegistered(true);
       setPublicInterestEnabled(true);
@@ -237,49 +249,12 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
       setDestinationCoordinates({});
       setOriginNeighborhood('');
       setDestNeighborhood('');
-      if (!isSuperAdmin) setSelectedTenantId(tenant?.id || '');
+      setSelectedTenantId(tenant?.id || '');
     }
   }, [isOpen, freightToEdit, isSuperAdmin, tenant?.id]);
 
   if (!isOpen) return null;
 
-  // Preset fill for quick demo testing
-  const handleApplyPreset = (type: 'sao-jose-sp' | 'campinas-curitiba' | 'ribeirao-bh') => {
-    if (type === 'sao-jose-sp') {
-      setOriginCity('São José do Rio Preto');
-      setOriginState('SP');
-      setOriginZip('15015-000');
-      setDestCity('São Paulo');
-      setDestState('SP');
-      setDestZip('01001-000');
-      setPrice('1800.00');
-      setVehicleType('TRUCK');
-      setWeightKg('8000');
-      setCargoDesc('Carga geral paletizada');
-    } else if (type === 'campinas-curitiba') {
-      setOriginCity('Campinas');
-      setOriginState('SP');
-      setOriginZip('13080-000');
-      setDestCity('Curitiba');
-      setDestState('PR');
-      setDestZip('80010-000');
-      setPrice('3200.00');
-      setVehicleType('TOCO');
-      setWeightKg('6000');
-      setCargoDesc('Eletroeletrônicos e insumos');
-    } else {
-      setOriginCity('Ribeirão Preto');
-      setOriginState('SP');
-      setOriginZip('14055-000');
-      setDestCity('Belo Horizonte');
-      setDestState('MG');
-      setDestZip('30110-000');
-      setPrice('4500.00');
-      setVehicleType('CARRETA');
-      setWeightKg('24000');
-      setCargoDesc('Bebidas e alimentos');
-    }
-  };
 
   const searchAddress = (side: 'origin' | 'destination', value: string) => {
     if (side === 'origin') { setOriginAddress(value); setOriginCoordinates({}); }
@@ -338,8 +313,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
         return;
       }
       const route = await budgetApi.directions({ lat: origin.lat, lng: origin.lng }, { lat: destination.lat, lng: destination.lng });
-      setMapboxMessage(`Rota calculada: ${route.distanceKm.toFixed(2)} km · aproximadamente ${Math.round(route.estimatedMinutes)} min.`);
-      setRouteDistanceKm(Number(route.distanceKm.toFixed(2))); setRouteGeometry(route.geometry || null);
+      setMapboxMessage(`Rota calculada: ${formatKm(route.distanceKm)} · aproximadamente ${Math.round(safeNumber(route.estimatedMinutes) ?? 0)} min.`);
+      setRouteDistanceKm(safeNumber(route.distanceKm)); setRouteGeometry(route.geometry || null);
     } catch (err: any) { setMapboxMessage(err.message || 'Não foi possível calcular a rota.'); }
     finally { setRouteLoading(false); }
   };
@@ -404,8 +379,8 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
         cargo: {
           description: cargoDesc,
           type: cargoType,
-          weightKg: isVehicleCargo ? 0 : Number(weightKg),
-          volumeCount: isVehicleCargo ? 0 : Number(volumeCount),
+          weightKg: isVehicleCargo ? 0 : (safeNumber(weightKg) ?? 0),
+          volumeCount: isVehicleCargo ? 0 : (safeNumber(volumeCount) ?? 0),
           notes: cargoNotes,
           requiresInsurance: true,
           vehicleProduct,
@@ -420,13 +395,13 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
           vehicleBrand: vehicleBrand === 'Outro' ? otherVehicleBrand : vehicleBrand,
           bodyTypeRequired: bodyType,
           bodyTypeOther: bodyType === 'OUTRO' ? otherBodyType.trim() || undefined : undefined,
-          minCapacityKg: Number(minCapacityKg),
+          minCapacityKg: safeNumber(minCapacityKg) ?? 0,
           trackerRequired: true
         },
         payment: {
-          price: Number(price),
-          clientRevenue: operationType === 'LOGISTICA_VEICULOS' ? Number(clientRevenue) : undefined,
-          driverCost: operationType === 'LOGISTICA_VEICULOS' ? Number(driverCost) : undefined,
+          price: safeNumber(price) ?? 0,
+          clientRevenue: operationType === 'LOGISTICA_VEICULOS' ? (safeNumber(clientRevenue) ?? 0) : undefined,
+          driverCost: operationType === 'LOGISTICA_VEICULOS' ? (safeNumber(driverCost) ?? 0) : undefined,
           paymentMethod,
           tollIncluded,
           notes: paymentNotes
@@ -500,28 +475,6 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
           </button>
         </div>
 
-        {/* Quick Fill Presets */}
-        <div className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-xs">
-          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-          <span className="font-semibold text-slate-700 dark:text-slate-300">Preencher Exemplo:</span>
-          <div className="flex flex-wrap gap-1.5 ml-auto">
-            <button
-              type="button"
-              onClick={() => handleApplyPreset('sao-jose-sp')}
-              className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
-            >
-              SJ Rio Preto ➡️ SP (Truck)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleApplyPreset('campinas-curitiba')}
-              className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
-            >
-              Campinas ➡️ Curitiba (Toco)
-            </button>
-          </div>
-        </div>
-
         {error && (
           <div className="p-3 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 rounded-xl text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -534,10 +487,16 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <span className="font-bold text-amber-900 dark:text-amber-200">Empresa do frete *</span>
             <select id="frete-campo-36" value={selectedTenantId} onChange={event => { const tenantId = event.target.value; if (tenantId === selectedTenantId) return; setSelectedTenantId(tenantId); clearAddressSearchState(); setSelectedBudgetId(''); setBudgets([]); setCompanyVehicles([]); setCompanyDrivers([]); setTargetedDriverId(''); setTargetedVehicleId(''); setCompanyVehicleId(''); }} className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-800 dark:bg-slate-900 dark:text-white" autoCapitalize="characters">
               <option value="">Selecione a empresa responsável</option>
-              {availableTenants.filter(item => item.status !== 'BLOQUEADA').map(item => <option key={item.id} value={item.id}>{item.name} — {item.cnpj}</option>)}
+              {availableTenants.filter(item => item.status !== 'BLOQUEADA').map(item => <option key={item.id} value={item.id}>{displayText(item.name)} — {formatCnpjBR(item.cnpj)}</option>)}
             </select>
             {!selectedTenantId && <span className="text-amber-700 dark:text-amber-300">Selecione uma empresa antes de publicar o frete.</span>}
           </label>
+        )}
+
+        {!isSuperAdmin && tenant && (
+          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+            Empresa do frete: <strong>{displayText(tenant.name)}</strong>{tenant.cnpj ? <> · CNPJ {formatCnpjBR(tenant.cnpj)}</> : null}
+          </p>
         )}
 
         {!freightToEdit && !simulateOnly && (
@@ -545,7 +504,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <label htmlFor="frete-campo-35" className="block text-xs font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">Usar orçamento existente (opcional)
               <select id="frete-campo-35" value={selectedBudgetId} onChange={e => { const budget = budgets.find(item => item.id === e.target.value); if (budget) applyBudget(budget); else setSelectedBudgetId(''); }} className="mt-2 w-full rounded-lg border border-indigo-200 bg-white p-2 text-sm dark:border-indigo-800 dark:bg-slate-900">
                 <option value="">Cadastrar frete manualmente</option>
-                {budgets.map(budget => <option key={budget.id} value={budget.id}>{budget.code} · {budget.clientName || 'Sem cliente'} · {budgetStatusLabel(budget.status)}</option>)}
+                {budgets.map(budget => <option key={budget.id} value={budget.id}>{displayText(budget.code, 'Orçamento')} · {displayText(budget.clientName, 'Sem cliente')} · {budgetStatusLabel(budget.status)}</option>)}
               </select>
             </label>
             <p className="mt-2 text-[11px] text-indigo-700 dark:text-indigo-300">A seleção preenche origem, destino, carga e valores. O orçamento fica registrado no frete.</p>
@@ -594,7 +553,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
               </div>
               {operationType === 'LOGISTICA_VEICULOS' && (
                 <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-2">
-                  No modo Logística de Veículos, os valores financeiros são divididos entre a <strong>Nota Fiscal ao Cliente</strong> e o <strong>Repasse ao Motorista</strong>.
+                  No modo Logística de Veículos, os valores financeiros são divididos entre o <strong>valor cobrado do cliente (nota fiscal)</strong> e o <strong>valor a pagar ao motorista (repasse)</strong>.
                 </p>
               )}
             </div>
@@ -819,7 +778,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
           <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 dark:border-sky-900/50 dark:bg-sky-950/20">
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => void calculateFreightRoute()} disabled={routeLoading} className="rounded-lg border border-sky-300 bg-white px-3 py-2 text-xs font-bold text-sky-700 disabled:opacity-50">{routeLoading ? 'Calculando rota…' : 'Calcular rota'}</button>
-              {routeDistanceKm !== null && <span className="text-xs font-bold text-sky-800">{routeDistanceKm.toFixed(2)} km</span>}
+              {routeDistanceKm !== null && <span className="text-xs font-bold text-sky-800">{formatKm(routeDistanceKm)}</span>}
             </div>
             <p className="mt-2 text-[11px] text-sky-700">Digite os endereços e selecione as sugestões de endereço para origem e destino antes de calcular. Selecione um endereço quando houver mais de uma opção.</p>
             {mapboxMessage && <p className="mt-1 text-[11px] font-semibold text-sky-800">{mapboxMessage}</p>}
@@ -974,6 +933,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                     onChange={e => setVehicleBrand(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold"
                   >
+                    <option value="">Selecione a marca</option>
                     <option value="Volkswagen">Volkswagen</option>
                     <option value="Mercedes-Benz">Mercedes-Benz</option>
                     <option value="Iveco">Iveco</option>
@@ -1096,7 +1056,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                 <div className="col-span-1 sm:col-span-2 grid grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="frete-campo-4" className="text-[11px] font-bold text-blue-900 dark:text-blue-200 block mb-1">
-                      Valor Cobrado do Cliente (NF) <span className="text-red-500">*</span>
+                      Valor cobrado do cliente (nota fiscal) <span className="text-red-500">*</span>
                     </label>
                     <input id="frete-campo-4"
                       type="number"
@@ -1113,7 +1073,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
                   </div>
                   <div>
                     <label htmlFor="frete-campo-3" className="text-[11px] font-bold text-orange-900 dark:text-orange-200 block mb-1">
-                      Valor Repasse ao Motorista <span className="text-red-500">*</span>
+                      Valor a pagar ao motorista (repasse) <span className="text-red-500">*</span>
                     </label>
                     <input id="frete-campo-3"
                       type="number"
@@ -1180,9 +1140,9 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
             <div><span className="text-xs font-bold text-violet-900 dark:text-violet-200 block">Direcionar para um motorista específico (opcional)</span><span className="text-[11px] text-violet-800/80 dark:text-violet-300/80">Sem publicar na vitrine, o frete ficará disponível somente no painel do motorista selecionado após a aprovação da empresa. Se nada for selecionado, o frete seguirá o fluxo normal.</span></div>
             <select value={targetedDriverId} onChange={e => { setTargetedDriverId(e.target.value); if (!e.target.value) setTargetedVehicleId(''); }} className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 rounded-lg text-xs">
               <option value="">Nenhum motorista específico</option>
-              {companyDrivers.filter(driver => driver.status !== 'INATIVO').map(driver => <option key={driver.id} value={driver.id}>{driver.name}{driver.city ? ` — ${driver.city}/${driver.state || ''}` : ''}</option>)}
+              {companyDrivers.filter(driver => driver.status !== 'INATIVO').map(driver => <option key={driver.id} value={driver.id}>{displayText(driver.name)}{driver.city ? ` — ${displayText(driver.city)}/${displayText(driver.state, '')}` : ''}</option>)}
             </select>
-            {targetedDriverId && <select value={targetedVehicleId} onChange={e => setTargetedVehicleId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 rounded-lg text-xs"><option value="">Qualquer veículo elegível do motorista</option>{driverVehicles.filter(vehicle => vehicle.driverId === targetedDriverId && vehicle.status !== 'INATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {vehicle.brand} {vehicle.model}</option>)}</select>}
+            {targetedDriverId && <select value={targetedVehicleId} onChange={e => setTargetedVehicleId(e.target.value)} className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 rounded-lg text-xs"><option value="">Qualquer veículo elegível do motorista</option>{driverVehicles.filter(vehicle => vehicle.driverId === targetedDriverId && vehicle.status !== 'INATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {displayText(vehicle.brand, '')} {displayText(vehicle.model, '')}</option>)}</select>}
           </div>
 
           {(
@@ -1193,7 +1153,7 @@ export const FreightFormModal: React.FC<FreightFormModalProps> = ({ isOpen, onCl
           )}
           <div className="p-3.5 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 rounded-xl">
             <label htmlFor="frete-campo-1" className="text-xs font-bold text-blue-900 dark:text-blue-200 block">Veículo próprio para operação/documentos fiscais</label>
-            <select id="frete-campo-1" value={companyVehicleId} onChange={e => setCompanyVehicleId(e.target.value)} className="mt-2 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-xs"><option value="">Não selecionar neste momento</option>{companyVehicles.filter(vehicle => vehicle.status === 'ATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {vehicle.brand} {vehicle.model}</option>)}</select>
+            <select id="frete-campo-1" value={companyVehicleId} onChange={e => setCompanyVehicleId(e.target.value)} className="mt-2 w-full px-3 py-2 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-xs"><option value="">Não selecionar neste momento</option>{companyVehicles.filter(vehicle => vehicle.status === 'ATIVO').map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} • {displayText(vehicle.brand, '')} {displayText(vehicle.model, '')}</option>)}</select>
             <span className="text-[11px] text-blue-700/80 dark:text-blue-300/80 block mt-1">Cadastre veículos próprios no menu “Veículos próprios”.</span>
           </div>
           {/* Footer Actions */}

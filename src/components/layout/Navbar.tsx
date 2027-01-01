@@ -51,6 +51,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [pushLoading, setPushLoading] = useState(false);
+  const [pushActivated, setPushActivated] = useState(false);
+  const [visibleNotifications, setVisibleNotifications] = useState(10);
   const [endingSupport, setEndingSupport] = useState(false);
   const notificationMenuRef = useRef<HTMLDivElement>(null);
 
@@ -64,12 +66,42 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
   }, [showNotifications]);
 
+  // Testar só faz sentido depois de ativar: detecta assinatura já existente
+  // neste aparelho para não bloquear quem ativou em visita anterior.
+  useEffect(() => {
+    if (!showNotifications || pushActivated) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+        const registration = await navigator.serviceWorker.getRegistration('/');
+        const subscription = await registration?.pushManager.getSubscription();
+        if (!cancelled && subscription) setPushActivated(true);
+      } catch { /* mantém Testar desabilitado até ativar */ }
+    })();
+    return () => { cancelled = true; };
+  }, [showNotifications, pushActivated]);
+
   const handleEnablePush = async () => {
     setPushLoading(true);
     setPushStatus(null);
     const res = await registerPushNotifications();
     setPushLoading(false);
+    if (res.success) setPushActivated(true);
     setPushStatus(res.message);
+  };
+
+  // Item da notificação leva direto à tela do assunto (sem modal no meio).
+  const notificationTab = (n: { type: string; freightId?: string; targetPath?: string }): string | null => {
+    if (n.targetPath && !n.targetPath.startsWith('/')) return n.targetPath;
+    const type = String(n.type || '').toUpperCase();
+    if (type.includes('EMPRESA')) return isSuperAdmin ? 'saas-tenants' : 'freights';
+    if (type.includes('USUARIO')) return isSuperAdmin ? 'users' : 'users';
+    if (type.includes('MOTORISTA')) return isDriver ? 'driver-portal' : 'drivers';
+    if (type.includes('PAGAMENTO')) return isSuperAdmin ? 'saas-tenants' : 'billing';
+    if (type.includes('FRETE') || n.freightId) return isDriver ? 'driver-portal' : 'freights';
+    if (type.includes('SISTEMA')) return 'notification-preferences';
+    return null;
   };
 
   const handleTestPush = async () => {
@@ -101,7 +133,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const canViewAudit = ['EMPRESA_SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'].includes(user?.role || '');
   const canManageReportTemplates = !isDemo && canManageBilling;
   const companyNavGroups = [
-    { key: 'operacao', label: 'Operação', items: [['freights', 'Fretes'], ['operations', 'Central'], ['drivers', 'Motoristas'], ...(canManageBilling ? [['driver-directory', 'Banco de motoristas'], ['driver-approvals', 'Aprovação de motoristas'], ['company-vehicles', 'Veículos próprios']] : []), ['expenses', 'Prestação de contas']] },
+    { key: 'operacao', label: 'Operação', items: [['freights', 'Fretes'], ['operations', 'Central'], ['drivers', 'Motoristas'], ['company-stops', 'Paradas e hospedagens'], ...(canManageBilling ? [['driver-directory', 'Banco de motoristas'], ['driver-approvals', 'Aprovação de motoristas'], ['company-vehicles', 'Veículos próprios']] : []), ['expenses', 'Prestação de contas']] },
     { key: 'gestao', label: 'Gestão', items: [['budgets', 'Orçamentos'], ['clients', 'Clientes'], ['forms', 'Formulários'], ...(canManageDirectory ? [['users', 'Usuários']] : []), ...(canViewAudit ? [['audit', 'Auditoria']] : [])] },
     { key: 'configuracoes', label: 'Configurações', items: [...(canManageBilling ? [['billing', 'Assinatura'], ['company-notification-templates', 'Mensagens'], ['company-email-config', 'E-mail da empresa'], ['freight-alerts', 'Alertas de frete']] : []), ...(canManageReportTemplates ? [['company-report-templates', 'Relatórios']] : []), ['notification-preferences', 'Preferências'], ['help', 'Ajuda']] }
   ];
@@ -227,7 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                       </div>
                       <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1">
-                        Receba alertas instantâneos de novos fretes.
+                        Receba alertas instantâneos de novos fretes. Primeiro ative neste aparelho; depois use Testar para conferir.
                       </p>
                       <div className="flex items-center gap-2 mt-2">
                         <button
@@ -235,14 +267,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onClick={handleEnablePush}
                           className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-50"
                         >
-                          {pushLoading ? 'Ativando...' : 'Ativar Push'}
+                          {pushLoading ? 'Ativando...' : pushActivated ? 'Push ativado neste aparelho' : '1. Ativar Push'}
                         </button>
                         <button
-                          disabled={pushLoading}
+                          disabled={pushLoading || !pushActivated}
                           onClick={handleTestPush}
-                          className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded text-[11px] font-medium cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                          title={pushActivated ? 'Enviar uma notificação de teste para este aparelho' : 'Ative o Push primeiro para poder testar'}
+                          className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded text-[11px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
                         >
-                          <Send className="w-3 h-3" /> Testar
+                          <Send className="w-3 h-3" /> 2. Testar
                         </button>
                       </div>
                       {pushStatus && (
@@ -258,10 +291,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                           Nenhuma notificação no momento.
                         </div>
                       ) : (
-                        notifications.slice(0, 10).map((n) => (
+                        notifications.slice(0, visibleNotifications).map((n) => (
                           <div
                             key={n.id}
-                            onClick={() => { markNotificationAsRead(n.id); if (n.targetPath) setActiveTab(n.targetPath); onOpenNotification?.(n); setShowNotifications(false); }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); (event.currentTarget as HTMLDivElement).click(); } }}
+                            onClick={() => { void markNotificationAsRead(n.id); const tab = notificationTab(n); if (tab) setActiveTab(tab); else onOpenNotification?.(n); setShowNotifications(false); }}
                             className={`p-3.5 transition-colors cursor-pointer ${
                               n.read
                                 ? 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -278,12 +314,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                               {n.message}
                             </p>
                             <span className="text-[10px] text-slate-400 mt-2 block">
-                              {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(n.createdAt).toLocaleDateString()}
+                              {new Date(n.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} • {new Date(n.createdAt).toLocaleDateString('pt-BR')}
                             </span>
+                            {!n.read && (
+                              <button
+                                type="button"
+                                onClick={(event) => { event.stopPropagation(); void markNotificationAsRead(n.id); }}
+                                className="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-slate-900 dark:text-emerald-300 cursor-pointer"
+                              >
+                                <CheckCheck className="w-3 h-3" /> Marcar como lida
+                              </button>
+                            )}
                           </div>
                         ))
                       )}
                     </div>
+                    {notifications.length > visibleNotifications && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleNotifications(current => current + 10)}
+                        className="w-full border-t border-slate-100 px-4 py-2.5 text-center text-xs font-bold text-emerald-700 hover:bg-emerald-50 dark:border-slate-800 dark:text-emerald-300 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Mostrar mais ({notifications.length - visibleNotifications} restantes de {notifications.length})
+                      </button>
+                    )}
                   </div>
                 </>
               )}
@@ -435,7 +489,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <>
                 {[
                   { key: 'saas', label: '👑 SaaS', color: 'purple', items: [['saas-tenants', 'Empresas'], ['content-management', 'Conteúdos']] },
-                  { key: 'operacao', label: 'Operação', color: 'indigo', items: [['freights', 'Fretes'], ['clients', 'Clientes'], ['budgets', 'Orçamentos'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios']] },
+                  { key: 'operacao', label: 'Operação', color: 'indigo', items: [['freights', 'Fretes'], ['clients', 'Clientes'], ['budgets', 'Orçamentos'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios'], ['company-stops', 'Paradas e hospedagens']] },
                   { key: 'controle', label: 'Controle', color: 'slate', items: [['expenses', 'Prestação de contas'], ['forms', 'Formulários'], ['users', 'Usuários'], ['audit', 'Auditoria']] },
                   { key: 'sistema', label: 'Configurações', color: 'emerald', items: [['saas-config', 'Configurações'], ['notification-preferences', 'Preferências'], ['help', 'Ajuda']] }
                 ].map((group) => {

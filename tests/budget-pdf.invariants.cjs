@@ -7,6 +7,5 @@ assert.match(source, /pricePerKm/);
 assert.match(source, /totalFreight/);
 assert.match(source, /jsPDF/);
 assert.match(manager, /doc\.save\(`orcamento-/);
-assert.match(manager, /output\('bloburl'\)/);
-assert.match(manager, /window\.open\(/);
+assert.doesNotMatch(manager, /output\('bloburl'\)/); // PDF único (auditoria 2027-01-01)
 console.log('BUDGET_PDF_INVARIANTS_OK');

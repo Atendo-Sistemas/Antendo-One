@@ -10,11 +10,13 @@ import { CameraCaptureModal } from '../common/CameraCaptureModal';
 interface FormFillModalProps {
   form: FormDefinition;
   freightId?: string;
+  /** Prévia (Testar): mostra o formulário sem gravar nada. */
+  previewOnly?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, onClose, onSuccess }) => {
+export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, previewOnly = false, onClose, onSuccess }) => {
   useModalA11y(true, onClose);
   // If it is the ELO LOG checklist model, open the specialized talão checklist
   if (form.id === 'form-checklist-elolog' || form.title.toLowerCase().includes('elo log')) {
@@ -22,6 +24,7 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
       <EloLogChecklistModal
         form={form}
         freightId={freightId}
+        previewOnly={previewOnly}
         onClose={onClose}
         onSuccess={onSuccess}
       />
@@ -61,6 +64,10 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (previewOnly) {
+      notify('Prévia: nada foi gravado. Feche e use o formulário no frete para enviar de verdade.');
+      return;
+    }
     const missing = form.fields.find(field => {
       if (!field.required) return false;
       const value = answers[field.id];
@@ -102,6 +109,12 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {previewOnly && (
+          <p role="status" className="text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200 dark:border-amber-900/50">
+            Prévia do formulário — você pode preencher para testar, mas o envio está desabilitado e nada será gravado.
+          </p>
+        )}
 
         {form.description && (
           <p className="text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
@@ -305,11 +318,12 @@ export const FormFillModal: React.FC<FormFillModalProps> = ({ form, freightId, o
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              disabled={submitting || previewOnly}
+              title={previewOnly ? 'Prévia: envio desabilitado, nada será gravado' : undefined}
+              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
             >
               <Check className="w-4 h-4" />
-              <span>{submitting ? 'Gravando...' : 'Confirmar e Enviar'}</span>
+              <span>{previewOnly ? 'Prévia — envio desabilitado' : submitting ? 'Gravando...' : 'Confirmar e Enviar'}</span>
             </button>
           </div>
         </form>

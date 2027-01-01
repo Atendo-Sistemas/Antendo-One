@@ -114,7 +114,7 @@ export const AddressAutocomplete: React.FC<AddressAutocompleteProps> = ({
   return (
     <div ref={wrapperRef} className="relative w-full">
       <div className="relative">
-        <MapPin className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+        <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
           required={required}
@@ -125,7 +125,7 @@ export const AddressAutocomplete: React.FC<AddressAutocompleteProps> = ({
             else if (query.trim().length >= 4) handleSearch(query);
           }}
           placeholder={placeholder}
-          className={`w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 py-2 pl-9 pr-10 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${className}`}
+          className={`w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 py-2 pl-10 pr-10 pub-input-icon text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${className}`}
         />
         {loading && (
           <Loader2 className="absolute right-3 top-2.5 h-4 w-4 animate-spin text-slate-400" />

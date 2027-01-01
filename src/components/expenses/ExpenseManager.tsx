@@ -1,4 +1,5 @@
 import { expenseStatusLabel } from '../../utils/labels';
+import { dedupeById, displayText, formatBRL, formatDateBR, formatKm, formatNumberBR, safeNumber } from '../../utils/format';
 import { notify, confirmDialog } from '../common/feedback';
 import React, { useState, useEffect } from 'react';
 import { TripExpenseReport, User, Tenant, TenantReportTemplate } from '../../types';
@@ -71,7 +72,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
     setLoading(true);
     try {
       const data = await api.getTripExpenses();
-      setReports(data);
+      setReports(dedupeById(Array.isArray(data) ? data : []));
       setLoadError('');
     } catch (err) {
       console.error('Erro ao carregar prestações de contas:', err);
@@ -90,7 +91,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
     try {
       await api.updateTripExpense(id, { status });
       await loadReports();
-      notify(`Status da prestação de contas alterado para: ${status}`);
+      notify(`Situação da prestação de contas alterada para: ${expenseStatusLabel(status)}`);
     } catch (err) {
       console.error('Erro ao atualizar status:', err);
       notify('Erro ao atualizar status.');
@@ -112,18 +113,17 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
     const matchesSearch = 
       (rep.driverName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (rep.freightCode || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (rep.vehiclePlate || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      rep.id.toLowerCase().includes(searchTerm.toLowerCase());
+      (rep.vehiclePlate || '').toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus = statusFilter === 'ALL' || rep.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
   // KPIs
-  const totalExpensesSum = reports.reduce((acc, r) => acc + (r.totalExpenses || 0), 0);
-  const totalAdvancesSum = reports.reduce((acc, r) => acc + (r.advanceAmount || 0), 0);
+  const totalExpensesSum = reports.reduce((acc, r) => acc + (safeNumber(r.totalExpenses) ?? 0), 0);
+  const totalAdvancesSum = reports.reduce((acc, r) => acc + (safeNumber(r.advanceAmount) ?? 0), 0);
   const pendingReportsCount = reports.filter(r => ['ENVIADO', 'EM_ANALISE'].includes(r.status)).length;
-  const totalKmSum = reports.reduce((acc, r) => acc + (r.totalKm || 0), 0);
+  const totalKmSum = reports.reduce((acc, r) => acc + (safeNumber(r.totalKm) ?? 0), 0);
 
   return (
     <div className="space-y-6 animate-in fade-in">
@@ -175,7 +175,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
               Total de Despesas Lançadas
             </span>
             <span className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1 block">
-              R$ {totalExpensesSum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {formatBRL(totalExpensesSum)}
             </span>
             <span className="text-[10px] text-slate-400 mt-1 block font-medium">
               Em {reports.length} prestações cadastradas
@@ -192,7 +192,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
               Adiantamentos Concedidos
             </span>
             <span className="text-2xl font-black text-slate-900 dark:text-white mt-1 block">
-              R$ {totalAdvancesSum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {formatBRL(totalAdvancesSum)}
             </span>
             <span className="text-[10px] text-slate-400 mt-1 block font-medium">
               Recursos transferidos aos motoristas
@@ -226,7 +226,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
               Km Total Auditado
             </span>
             <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 block">
-              {totalKmSum.toLocaleString('pt-BR')} km
+              {formatKm(totalKmSum)}
             </span>
             <span className="text-[10px] text-slate-400 mt-1 block font-medium">
               Quilometragem monitorada e conciliada
@@ -314,7 +314,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredReports.map(rep => {
-              const balance = rep.balanceAmount;
+              const balance = safeNumber(rep.balanceAmount) ?? 0;
               const isDevolver = balance >= 0;
 
               return (
@@ -324,7 +324,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-extrabold text-sm text-slate-900 dark:text-white">
-                        {rep.driverName}
+                        {displayText(rep.driverName, 'Motorista não informado')}
                       </span>
                       {rep.freightCode && (
                         <span className="text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800">
@@ -354,23 +354,23 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{rep.startDate} ➔ {rep.endDate} ({rep.tripDays} dias)</span>
+                        <span>{formatDateBR(rep.startDate)} ➔ {formatDateBR(rep.endDate)} ({formatNumberBR(rep.tripDays)} dias)</span>
                       </span>
 
                       <span className="flex items-center gap-1">
                         <Gauge className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{rep.totalKm} km ({rep.initialKm} ➔ {rep.finalKm})</span>
+                        <span>{formatKm(rep.totalKm)} ({formatKm(rep.initialKm)} ➔ {formatKm(rep.finalKm)})</span>
                       </span>
 
-                      {rep.averageKmPerLiter > 0 && (
+                      {(safeNumber(rep.averageKmPerLiter) ?? 0) > 0 && (
                         <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
                           <Fuel className="w-3.5 h-3.5" />
-                          <span>{rep.averageKmPerLiter.toFixed(2)} km/L</span>
+                          <span>{formatNumberBR(rep.averageKmPerLiter, 2)} km/L</span>
                         </span>
                       )}
 
                       <span>
-                        🧾 <strong>{rep.items.length}</strong> itens lançados
+                        🧾 <strong>{Array.isArray(rep.items) ? rep.items.length : 0}</strong> itens lançados
                       </span>
                     </div>
                   </div>
@@ -381,11 +381,11 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                       <span className="text-[11px] text-slate-400 block font-medium">Despesas / Adiantamento</span>
                       <div className="flex items-center gap-1.5 justify-end">
                         <span className="font-extrabold text-rose-600 dark:text-rose-400">
-                          R$ {rep.totalExpenses.toFixed(2)}
+                          {formatBRL(rep.totalExpenses)}
                         </span>
                         <span className="text-slate-400">/</span>
                         <span className="font-semibold text-slate-700 dark:text-slate-300">
-                          R$ {rep.advanceAmount.toFixed(2)}
+                          {formatBRL(rep.advanceAmount)}
                         </span>
                       </div>
                     </div>
@@ -399,7 +399,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                         {isDevolver ? 'A Devolver' : 'Reembolso'}
                       </span>
                       <span className="text-sm font-black">
-                        R$ {Math.abs(balance).toFixed(2)}
+                        {formatBRL(Math.abs(safeNumber(balance) ?? 0))}
                       </span>
                     </div>
                   </div>
@@ -420,10 +420,10 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                           supportEmail: config?.supportEmail
                         }
                       })}
-                      className="p-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                      title="Baixar Laudo PDF"
+                      className="inline-flex items-center gap-1 p-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                      title="Baixar laudo em PDF"
                     >
-                      <FileDown className="w-4 h-4" />
+                      <FileDown className="w-4 h-4" /> PDF
                     </button>
 
                     <button
@@ -446,10 +446,10 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                           <button
                             type="button"
                             onClick={() => handleUpdateStatus(rep.id, 'APROVADO')}
-                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 rounded-lg text-xs font-bold cursor-pointer"
-                            title="Aprovar Prestação de Contas"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 rounded-lg text-xs font-bold cursor-pointer"
+                            title="Aprovar prestação de contas"
                           >
-                            <CheckCircle2 className="w-4 h-4" />
+                            <CheckCircle2 className="w-4 h-4" /> Aprovar
                           </button>
                         )}
 
@@ -467,10 +467,10 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({ currentUser }) =
                         <button
                           type="button"
                           onClick={() => handleDelete(rep.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                          title="Excluir Relatório"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 rounded-lg text-xs font-bold cursor-pointer"
+                          title="Excluir relatório"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-4 h-4" /> Excluir
                         </button>
                       </div>
                     )}

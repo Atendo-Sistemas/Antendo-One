@@ -45,7 +45,19 @@ const DEMO_PROFILES = [
 export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ onLoginSuccess, onDemoStart, initialTab = 'inicio' }) => {
   const { setAuthenticatedUser, refreshProfile, refreshNotifications } = useAuth();
   const { config } = useSaaS();
-  const [activeSubTab, setActiveSubTab] = useState<'inicio' | 'contato' | 'login' | 'cadastro'>(initialTab);
+  const [activeSubTab, setActiveSubTab] = useState<'inicio' | 'contato' | 'login' | 'cadastro'>(
+    typeof window !== 'undefined' && window.location.hash === '#cadastro' ? 'cadastro' : initialTab
+  );
+  // Preço sempre em pt-BR com separador de milhar (R$ 1.199,00 / R$ 11.510,40).
+  const formatBRL = (value: number) => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const goToPlans = () => {
+    setActiveSubTab('inicio');
+    window.setTimeout(() => document.getElementById('planos-comerciais')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+  useEffect(() => {
+    if (window.location.hash === '#planos') goToPlans();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Terms and Privacy View
   const [showTerms, setShowTerms] = useState(false);
@@ -133,6 +145,17 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
     }
     return () => clearInterval(interval);
   }, [loginTimerActive, loginTimer]);
+
+  // Saída para quem não tem (ou perdeu) o WhatsApp cadastrado na recuperação.
+  const resetHelp = (
+    <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+      Não tem WhatsApp no número cadastrado, trocou de número ou não recebeu o código? Fale com a gente pelo WhatsApp oficial{' '}
+      <a href="https://wa.me/551731981705" target="_blank" rel="noreferrer" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportPhone}</a>{' '}
+      ou pelo e-mail{' '}
+      <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a>{' '}
+      que ajudamos você a recuperar o acesso.
+    </p>
+  );
 
   const openRegister = (planId?: string) => {
     if (planId) setRegPlanId(planId);
@@ -435,6 +458,12 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               </button>
               <a href="/vitrine-fretes" className="px-4 py-2 rounded-lg text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50">Vitrine de fretes</a>
               <button
+                onClick={goToPlans}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+              >
+                Planos
+              </button>
+              <button
                 onClick={() => setActiveSubTab('contato')}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                   activeSubTab === 'contato'
@@ -504,6 +533,12 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
           {/* Mobile: segunda linha do header com Fretes e Demonstração */}
           <div className="flex gap-2 pb-3 sm:hidden">
             <a href="/vitrine-fretes" className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700" aria-label="Ver fretes disponíveis">Vitrine de fretes</a>
+            <button
+              onClick={goToPlans}
+              className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700"
+            >
+              Planos
+            </button>
             <button
               onClick={openDemoChooser}
               disabled={demoLoading}
@@ -650,7 +685,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                     }}
                     className="w-full py-3 px-4 rounded-xl border border-emerald-200 dark:border-emerald-900/40 bg-emerald-50/40 hover:bg-emerald-50 text-emerald-800 dark:text-emerald-300 font-semibold flex items-center justify-between text-sm cursor-pointer"
                   >
-                    <span>Entrar com Telefone (WhatsApp OTP)</span>
+                    <span>Entrar com o celular (código de 6 dígitos no WhatsApp)</span>
                     <MessageSquare className="w-4.5 h-4.5 text-emerald-600" />
                   </button>
                 </div>
@@ -681,9 +716,9 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               {(config?.plans?.length ? config.plans : CANONICAL_PLANS).filter(plan => plan.isActive).map(plan => (
                 <div key={plan.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
                   <h3 className="font-extrabold text-slate-900 dark:text-white">{plan.name}</h3>
-                  <p className="mt-3 text-3xl font-black text-emerald-700 dark:text-emerald-400">R$ {Number(plan.price).toFixed(2).replace('.', ',')}<span className="text-xs font-semibold text-slate-500">/mês</span></p>
-                  <p className="mt-3 text-sm text-slate-500">Até {plan.maxUsers} usuários, {plan.maxDrivers} motoristas e {plan.maxFreightsMonthly >= 9999 ? '9.999' : plan.maxFreightsMonthly} fretes por mês.</p>
-                  <p className="mt-1 text-xs text-slate-500">Anual: R$ {cyclePrice(Number(plan.price), 'YEARLY').toFixed(2).replace('.', ',')} (20% de desconto).</p>
+                  <p className="mt-3 text-3xl font-black text-emerald-700 dark:text-emerald-400">R$ {formatBRL(Number(plan.price))}<span className="text-xs font-semibold text-slate-500">/mês</span></p>
+                  <p className="mt-3 text-sm text-slate-500">Até {Number(plan.maxUsers).toLocaleString('pt-BR')} usuários, {Number(plan.maxDrivers).toLocaleString('pt-BR')} motoristas e {`${Number(plan.maxFreightsMonthly).toLocaleString('pt-BR')} fretes por mês`}.</p>
+                  <p className="mt-1 text-xs text-slate-500">Anual: R$ {formatBRL(cyclePrice(Number(plan.price), 'YEARLY'))} (20% de desconto).</p>
                   <p className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="w-4 h-4" /> {plan.ownWhatsAppIncluded ? 'WhatsApp número próprio incluído' : 'WhatsApp da plataforma incluído na mensalidade'}</p>
                   <button type="button" onClick={() => openRegister(plan.id)} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Começar teste de {TRIAL_DAYS} dias</button>
                 </div>
@@ -699,9 +734,9 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   <button type="button" onClick={() => { setRegStep('form'); setRegError(''); setActiveSubTab('cadastro'); }} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer">Cadastrar empresa</button>
                 </div>
                 <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/20 p-5">
-                  <div className="flex items-center justify-between gap-3"><h3 className="font-extrabold text-indigo-900 dark:text-indigo-200">{config?.notificationModule?.ownNumberPlanName || 'WhatsApp Próprio da Empresa'}</h3><span className="text-2xl font-black text-indigo-700 dark:text-indigo-300">R$ {Number(config?.notificationModule?.ownNumberMonthlyPrice ?? 89.90).toFixed(2).replace('.', ',')}<span className="text-xs font-semibold">/mês</span></span></div>
+                  <div className="flex items-center justify-between gap-3"><h3 className="font-extrabold text-indigo-900 dark:text-indigo-200">{config?.notificationModule?.ownNumberPlanName || 'WhatsApp Próprio da Empresa'}</h3><span className="text-2xl font-black text-indigo-700 dark:text-indigo-300">R$ {formatBRL(Number(config?.notificationModule?.ownNumberMonthlyPrice ?? 89.90))}<span className="text-xs font-semibold">/mês</span></span></div>
                   <p className="mt-3 text-sm text-indigo-900/80 dark:text-indigo-200/80">{config?.notificationModule?.ownNumberPlanDescription || 'Notificações usando o número e canal WhatsApp da empresa. Incluído nos planos Profissional e Empresarial.'}</p>
-                  <p className="mt-3 text-xs text-indigo-900/80 dark:text-indigo-200/80">Módulo avulso: franquia de {(config?.notificationModule?.includedMessagesMonthly ?? 1000).toLocaleString('pt-BR')} mensagens/mês incluídas; excedente a R$ {Number(config?.notificationModule?.extraMessagePrice ?? 0.10).toFixed(2).replace('.', ',')} por mensagem. Ativação assistida R$ {Number(config?.notificationModule?.assistedActivationPrice ?? 149.90).toFixed(2).replace('.', ',')} (uma vez) e número extra R$ {Number(config?.notificationModule?.extraNumberMonthlyPrice ?? 29.90).toFixed(2).replace('.', ',')}/mês, contratados com o comercial.</p>
+                  <p className="mt-3 text-xs text-indigo-900/80 dark:text-indigo-200/80">Módulo avulso: franquia de {(config?.notificationModule?.includedMessagesMonthly ?? 1000).toLocaleString('pt-BR')} mensagens/mês incluídas; excedente a R$ {formatBRL(Number(config?.notificationModule?.extraMessagePrice ?? 0.10))} por mensagem. Ativação assistida R$ {formatBRL(Number(config?.notificationModule?.assistedActivationPrice ?? 149.90))} (uma vez) e número extra R$ {formatBRL(Number(config?.notificationModule?.extraNumberMonthlyPrice ?? 29.90))}/mês, contratados com o comercial.</p>
                   <p className="mt-4 flex items-center gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-300"><CheckCircle2 className="w-4 h-4" /> Incluído no Profissional e no Empresarial</p>
                   <button type="button" onClick={() => { setRegStep('form'); setRegError(''); setActiveSubTab('cadastro'); }} className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 cursor-pointer">Cadastrar empresa</button>
                 </div>
@@ -875,7 +910,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                       : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  Celular (WhatsApp OTP)
+                  Celular (código no WhatsApp)
                 </button>
               </div>
 
@@ -918,6 +953,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   <button type="submit" disabled={loginLoading} className="w-full py-3 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50">
                     {loginLoading ? 'Enviando...' : 'Receber código no WhatsApp'}
                   </button>
+                  {resetHelp}
                   <button type="button" onClick={() => { setShowReset(false); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2">Voltar para entrar</button>
                 </form>
               )}
@@ -940,6 +976,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   <button type="submit" disabled={loginLoading} className="w-full py-3 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50">
                     {loginLoading ? 'Redefinindo...' : 'Redefinir senha'}
                   </button>
+                  {resetHelp}
                   <button type="button" onClick={() => { setShowReset(false); setResetStep('request'); setLoginError(''); }} className="w-full text-xs font-bold text-emerald-600 hover:underline cursor-pointer py-2">Voltar para entrar</button>
                 </form>
               )}
@@ -956,7 +993,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                         id="login-email" autoComplete="email" value={loginEmail}
                         onChange={e => setLoginEmail(e.target.value)}
                         placeholder="Ex: joao@transportadora.com"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                        className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                        inputMode="email" />
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     </div>
@@ -973,7 +1010,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                         id="login-password" autoComplete="current-password" value={loginPassword}
                         onChange={e => setLoginPassword(e.target.value)}
                         placeholder="Digite sua senha"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                        className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                       />
                       <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     </div>
@@ -1005,12 +1042,12 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                             id="login-phone" autoComplete="tel" inputMode="tel" value={loginPhone}
                             onChange={e => handlePhoneChange(e.target.value, setLoginPhone)}
                             placeholder="(17) 99999-9999"
-                            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                            className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                           />
                           <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                         </div>
                         <p className="text-[10px] text-slate-400 mt-1">
-                          Enviaremos um código OTP de uso único para validação segura via WhatsApp.
+                          Enviaremos um código de 6 dígitos no seu WhatsApp para confirmar que é você. Ele vale por 5 minutos e só pode ser usado uma vez.
                         </p>
                       </div>
 
@@ -1039,7 +1076,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                             id="login-otp" autoComplete="one-time-code" inputMode="numeric" value={loginOtpCode}
                             onChange={e => setLoginOtpCode(e.target.value.replace(/\D/g, ''))}
                             placeholder="Digite o código de 6 dígitos"
-                            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm text-center font-mono tracking-widest focus:outline-emerald-500"
+                            className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm text-center font-mono tracking-widest focus:outline-emerald-500"
                           />
                           <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                         </div>
@@ -1117,7 +1154,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                     <label htmlFor="reg-plan" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Plano escolhido *</label>
                     <select id="reg-plan" value={regPlanId} onChange={e => setRegPlanId(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500">
                       {(config?.plans?.length ? config.plans : CANONICAL_PLANS).filter(plan => plan.isActive).map(plan => (
-                        <option key={plan.id} value={plan.id}>{plan.name} — R$ {Number(plan.price).toFixed(2).replace('.', ',')}/mês após o teste</option>
+                        <option key={plan.id} value={plan.id}>{plan.name} — R$ {formatBRL(Number(plan.price))}/mês após o teste</option>
                       ))}
                     </select>
                     <p className="mt-1 text-[11px] text-slate-500">Cadastro sujeito a aprovação. Liberado o acesso, são {TRIAL_DAYS} dias de teste grátis sem cartão; depois, a mensalidade do plano escolhido. Cancele quando quiser.</p>
@@ -1132,7 +1169,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-company" autoComplete="organization" value={regCompanyName}
                           onChange={e => setRegCompanyName(e.target.value)}
                           placeholder="Ex: TransLog Brasil"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1147,7 +1184,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-cnpj" inputMode="numeric" value={regCnpj}
                           onChange={e => handleCnpjChange(e.target.value)}
                           placeholder="00.000.000/0001-00"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <FileText className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1167,7 +1204,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                         id="reg-responsible" autoComplete="name" value={regResponsibleName}
                         onChange={e => setRegResponsibleName(e.target.value)}
                         placeholder="Ex: Carlos Alberto Ferreira"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                        className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                       />
                       <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     </div>
@@ -1183,7 +1220,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-email" autoComplete="email" value={regEmail}
                           onChange={e => setRegEmail(e.target.value)}
                           placeholder="Ex: responsavel@email.com"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                          inputMode="email" />
                         <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1198,7 +1235,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-phone" autoComplete="tel" inputMode="tel" value={regPhone}
                           onChange={e => handlePhoneChange(e.target.value, setRegPhone)}
                           placeholder="(17) 99999-9999"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1215,7 +1252,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-password" autoComplete="new-password" value={regPassword}
                           onChange={e => setRegPassword(e.target.value)}
                           placeholder="Mínimo 8 caracteres"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1230,7 +1267,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                           id="reg-confirm-password" autoComplete="new-password" value={regConfirmPassword}
                           onChange={e => setRegConfirmPassword(e.target.value)}
                           placeholder="Repita sua senha"
-                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
+                          className="pub-input-icon w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-emerald-500"
                         />
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                       </div>
@@ -1372,7 +1409,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
       {/* pb maior no mobile: o botão flutuante de chat (script externo) não cobre o texto do rodapé */}
       <footer className="border-t border-slate-200 bg-white pb-24 pt-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 sm:pb-6">
         <div className="max-w-7xl mx-auto px-4 flex flex-col items-center justify-center gap-2">
-          <span>{config?.layout?.footerText || 'Atendo One • Gestão Logística Integrada © 2026'}</span>
+          <span>{(() => { const footer = config?.layout?.footerText || `Atendo One • Gestão Logística Integrada © ${new Date().getFullYear()}`; return /direitos reservados/i.test(footer) ? footer : `${footer} • Todos os direitos reservados.`; })()}</span>
           <span>Atendo Sistemas • CNPJ 48.992.438/0001-20 • <a href="tel:+551731981705" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportPhone}</a> • <a href="https://wa.me/551731981705" target="_blank" rel="noreferrer" className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">WhatsApp</a> • <a href={`mailto:${supportEmail}`} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">{supportEmail}</a></span>
           <span className="flex gap-4">
             <button type="button" onClick={() => setShowTerms(true)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">Termos de Uso</button>

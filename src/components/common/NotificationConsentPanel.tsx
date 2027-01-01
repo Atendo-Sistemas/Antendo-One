@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, CheckCircle2, Mail, MapPin, MessageCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Bell, CheckCircle2, Mail, MapPin, MessageCircle, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { api, userFacingError } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { registerPushNotifications } from '../../services/pushClient';
+import { registerPushNotifications, testPushNotification } from '../../services/pushClient';
 
 const isTenantAdmin = (role?: string) => role === 'EMPRESA_SUPER_ADMIN' || role === 'ADMIN' || role === 'SUPER_ADMIN';
 
@@ -26,6 +26,8 @@ export const NotificationConsentPanel: React.FC<NotificationConsentPanelProps> =
   const [saving, setSaving] = useState(false);
   const [savingGeo, setSavingGeo] = useState(false);
   const [message, setMessage] = useState('');
+  const [pushActivated, setPushActivated] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
 
   const showFreightAlerts = mode === 'freight-alerts';
   const canConfigureCompany = showFreightAlerts && isTenantAdmin(user?.role) && user?.role !== 'SUPER_ADMIN' && user?.accountType !== 'TEST' && Boolean(user?.tenantId);
@@ -51,6 +53,35 @@ export const NotificationConsentPanel: React.FC<NotificationConsentPanelProps> =
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [showPreferences, showFreightAlerts, isDriver, canConfigureCompany]);
+
+  useEffect(() => {
+    if (!showPreferences) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+        const registration = await navigator.serviceWorker.getRegistration('/');
+        const subscription = await registration?.pushManager.getSubscription();
+        if (!cancelled && subscription) setPushActivated(true);
+      } catch { /* Testar continua desabilitado até ativar */ }
+    })();
+    return () => { cancelled = true; };
+  }, [showPreferences]);
+
+  const enablePush = async () => {
+    setPushBusy(true); setMessage('');
+    const result = await registerPushNotifications();
+    setPushBusy(false);
+    if (result.success) setPushActivated(true);
+    setMessage(result.message);
+  };
+
+  const testPush = async () => {
+    setPushBusy(true); setMessage('');
+    const result = await testPushNotification();
+    setPushBusy(false);
+    setMessage(result.message);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -122,6 +153,16 @@ export const NotificationConsentPanel: React.FC<NotificationConsentPanelProps> =
         <label className="flex items-start gap-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 cursor-pointer"><input type="checkbox" checked={whatsapp} onChange={event => setWhatsapp(event.target.checked)} className="mt-1 h-4 w-4 accent-indigo-600" /><span><span className="flex items-center gap-2 font-bold text-sm text-slate-800 dark:text-slate-100"><MessageCircle className="w-4 h-4 text-indigo-600" /> WhatsApp — consentimento explícito</span><span className="block mt-1 text-xs text-slate-600 dark:text-slate-400">Autorizar o envio de notificações operacionais para o telefone desta conta. A autorização não libera envio para terceiros nem altera o canal configurado pela empresa.</span></span></label>
         <div className="flex items-center justify-between gap-3 pt-2"><span className="text-[11px] text-slate-500">Você pode alterar esta decisão a qualquer momento.</span><button type="button" onClick={() => void save()} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">{saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Salvar preferências</button></div>
       </div>}
+
+      {showPreferences && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/20 p-5 space-y-3">
+          <div className="flex items-start gap-3"><Bell className="mt-0.5 w-5 h-5 text-emerald-600 shrink-0" /><div><h2 className="font-black text-slate-900 dark:text-white">Notificações neste aparelho</h2><p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Primeiro ative as notificações neste aparelho; depois use Testar para conferir se chegam. A ativação vale só para este navegador/aparelho.</p></div></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void enablePush()} disabled={pushBusy} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">{pushBusy ? 'Aguarde...' : pushActivated ? 'Notificações ativadas neste aparelho' : '1. Ativar notificações'}</button>
+            <button type="button" onClick={() => void testPush()} disabled={pushBusy || !pushActivated} title={pushActivated ? 'Enviar uma notificação de teste para este aparelho' : 'Ative as notificações primeiro para poder testar'} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><Send className="w-3.5 h-3.5" /> 2. Testar</button>
+          </div>
+        </div>
+      )}
 
       {showPreferences && isDriver && (
         <div className="rounded-2xl border border-sky-200 bg-sky-50/70 dark:border-sky-900/60 dark:bg-sky-950/20 p-5 space-y-4">

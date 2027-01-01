@@ -43,6 +43,8 @@ import { AdminSeoOverviewPanel } from './AdminSeoOverviewPanel';
 import { VisitAnalyticsPanel } from './VisitAnalyticsPanel';
 import { BackupMonitorPanel } from './BackupMonitorPanel';
 import AdBannersPanel from './AdBannersPanel';
+import { planLabel } from '../../utils/labels';
+import { formatBRL } from '../../utils/format';
 
 type SaaSConfigPanelProps = { onOpenContentManagement?: () => void };
 
@@ -76,7 +78,8 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'analytics' | 'branding' | 'plans' | 'rules' | 'gateway' | 'layout' | 'fields' | 'email' | 'sql-installation' | 'mapbox' | 'help' | 'seo' | 'notifications' | 'backups' | 'error-logs' | 'asaas' | 'ad-banners'>('overview');
+  // Abre na seção geral (marca/apresentação), não na visão de SEO.
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'analytics' | 'branding' | 'plans' | 'rules' | 'gateway' | 'layout' | 'fields' | 'email' | 'sql-installation' | 'mapbox' | 'help' | 'seo' | 'notifications' | 'backups' | 'error-logs' | 'asaas' | 'ad-banners'>('branding');
   const [selectedForm, setSelectedForm] = useState<'userForm' | 'freightForm' | 'driverForm' | 'expenseForm'>('freightForm');
   const [newFieldModalOpen, setNewFieldModalOpen] = useState(false);
   const [newFieldId, setNewFieldId] = useState('');
@@ -417,7 +420,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
             <Settings className="w-6 h-6 text-emerald-400 animate-pulse" /> Parametrização & Configurações SaaS
           </h1>
           <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-            Ambiente de alta segurança para gerenciamento de branding, limitação e preços dos planos corporativos, regras operacionais e integração com os canais de envio de códigos em tem...
+            Ambiente de alta segurança para gerenciamento de marca e apresentação, limites e preços dos planos corporativos, regras operacionais, pagamentos e integração com os canais de envio de mensagens e códigos de acesso.
           </p>
           <div className="text-[11px] font-mono text-emerald-400/90 pt-1">
             Build Ativo: {APP_RELEASE_NAME}
@@ -655,6 +658,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Franquia de mensagens/mês (módulo avulso)<input type="number" min="0" step="1" value={config.notificationModule?.includedMessagesMonthly ?? DEFAULT_NOTIFICATION_MODULE.includedMessagesMonthly} onChange={e => updateNotificationModuleField('includedMessagesMonthly', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" inputMode="numeric" /></label>
                   <label className="block font-bold text-slate-600 dark:text-slate-300">Excedente por mensagem (R$)<input type="number" min="0" step="0.01" value={config.notificationModule?.extraMessagePrice ?? DEFAULT_NOTIFICATION_MODULE.extraMessagePrice} onChange={e => updateNotificationModuleField('extraMessagePrice', Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-full rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2" inputMode="decimal" /></label>
                 </div>
+                <p className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-100">Como o cliente vê: número próprio {formatBRL(config.notificationModule?.ownNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.ownNumberMonthlyPrice)}/mês · ativação assistida {formatBRL(config.notificationModule?.assistedActivationPrice ?? DEFAULT_NOTIFICATION_MODULE.assistedActivationPrice)} · número adicional {formatBRL(config.notificationModule?.extraNumberMonthlyPrice ?? DEFAULT_NOTIFICATION_MODULE.extraNumberMonthlyPrice)}/mês · excedente {formatBRL(config.notificationModule?.extraMessagePrice ?? DEFAULT_NOTIFICATION_MODULE.extraMessagePrice)} por mensagem.</p>
                 <p className="text-[10px] text-indigo-800/80 dark:text-indigo-300/80">Tabela 2026-12-17: WhatsApp da plataforma incluído na mensalidade; número próprio incluído no Profissional/Empresarial ou R$ 89,90/mês avulso, ativação assistida R$ 149,90 uma vez, número extra R$ 29,90/mês, franquia de 1.000 mensagens/mês e excedente editável. Valores editáveis aqui valem para novas contratações.</p>
               </div>
 
@@ -663,7 +667,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                   <div key={p.id} className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/50 dark:border-slate-800/50 space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                        {p.id}
+                        Plano {planLabel(p.id)}
                       </span>
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -700,6 +704,7 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                            inputMode="decimal" />
                           <span className="absolute left-2.5 top-2 text-[10px] text-slate-400 font-bold">R$</span>
                         </div>
+                        <p className="mt-1 text-[10px] font-semibold text-slate-500">{formatBRL(p.price)} por mês</p>
                       </div>
 
                       <div>
@@ -708,9 +713,10 @@ export const SaaSConfigPanel: React.FC<SaaSConfigPanelProps> = ({ onOpenContentM
                           type="number"
                           required
                           value={p.maxFreightsMonthly}
-                          onChange={e => updatePlanField(idx, 'maxFreightsMonthly', parseInt(e.target.value) || 0)}
+                          onChange={e => updatePlanField(idx, 'maxFreightsMonthly', e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value) || 1))}
                           className="w-full px-2.5 py-1.5 mt-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-semibold"
-                         inputMode="decimal" />
+                         inputMode="numeric" />
+                        <p className="mt-1 text-[10px] font-semibold text-slate-500">{Number(p.maxFreightsMonthly) >= 9999 ? '9.999 fretes por mês (limite máximo do plano)' : `${Number(p.maxFreightsMonthly || 0).toLocaleString('pt-BR')} fretes por mês`}</p>
                       </div>
                     </div>
 

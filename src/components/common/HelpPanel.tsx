@@ -5,7 +5,10 @@ import { sanitizeRichHtml } from '../../utils/sanitizeHtml';
 import 'react-quill-new/dist/quill.snow.css';
 
 const helpRoleForUser = (role: string) => {
-  if (['SUPER_ADMIN', 'EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(role)) return 'ADMIN';
+  // Cada perfil lê o manual das telas que ele realmente tem no menu:
+  // super admin não usa Mensagens/Alertas/Relatórios da empresa.
+  if (role === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(role)) return 'ADMIN';
   if (role === 'SUPERVISOR') return 'SUPERVISOR';
   if (role === 'MOTORISTA') return 'DRIVER';
   if (role === 'USUARIO') return 'USER';

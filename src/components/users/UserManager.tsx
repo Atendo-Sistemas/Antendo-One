@@ -5,6 +5,7 @@ import { api, userFacingError } from '../../services/api';
 import { useSaaS } from '../../context/SaaSContext';
 import { useAuth } from '../../context/AuthContext';
 import { RoleBadge } from '../common/Badge';
+import { roleLabel, userStatusLabel } from '../../utils/labels';
 import { 
   Shield, 
   Plus, 
@@ -270,6 +271,7 @@ export const UserManager: React.FC = () => {
   };
 
   const handleDeleteUser = async (id: string, userName: string) => {
+    if (!isDemo && id === user?.id) { notify('Você não pode excluir a própria conta por esta tela.', 'info'); return; }
     if (isDemo) {
       setUsers(current => current.filter(item => item.id !== id));
       setFeedbackMessage({ type: 'success', text: 'Simulação descartada localmente. Nada foi apagado do sistema.' });
@@ -361,7 +363,7 @@ export const UserManager: React.FC = () => {
                 const selected = selectedDuplicate?.id === candidate.id;
                 return <div key={candidate.id} className={`rounded-2xl border p-4 ${selected ? 'border-indigo-400 bg-indigo-50/60 dark:border-indigo-700 dark:bg-indigo-950/30' : 'border-slate-200 dark:border-slate-700'}`}>
                   <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Campos coincidentes: {candidate.matchedFields.join(', ')}</p><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">A conta escolhida como destino permanece ativa; a origem será bloqueada e preservada no histórico.</p></div><button type="button" onClick={() => { setSelectedDuplicate(candidate); setMergeTargetId(candidate.recommendedTargetId); }} className="shrink-0 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700">Selecionar</button></div>
-                  <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3"><div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 text-xs"><p className="font-black text-slate-900 dark:text-white">{first.name}</p><p>{first.phone || 'Sem telefone'} · {first.email || 'Sem e-mail'}</p><p>{first.city || 'Cidade não informada'}/{first.state || '--'} · {first.role}</p></div><div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 text-xs"><p className="font-black text-slate-900 dark:text-white">{second.name}</p><p>{second.phone || 'Sem telefone'} · {second.email || 'Sem e-mail'}</p><p>{second.city || 'Cidade não informada'}/{second.state || '--'} · {second.role}</p></div></div>
+                  <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3"><div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 text-xs"><p className="font-black text-slate-900 dark:text-white">{first.name}</p><p>{first.phone || 'Sem telefone'} · {first.email || 'Sem e-mail'}</p><p>{first.city || 'Cidade não informada'}/{first.state || '--'} · {roleLabel(first.role)}</p></div><div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 text-xs"><p className="font-black text-slate-900 dark:text-white">{second.name}</p><p>{second.phone || 'Sem telefone'} · {second.email || 'Sem e-mail'}</p><p>{second.city || 'Cidade não informada'}/{second.state || '--'} · {roleLabel(second.role)}</p></div></div>
                   {selected && <div className="mt-3 rounded-xl border border-indigo-200 bg-white p-3 dark:border-indigo-800 dark:bg-slate-900"><label className="block text-xs font-bold text-slate-700 dark:text-slate-200">Manter como cadastro principal<select value={mergeTargetId} onChange={event => setMergeTargetId(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"><option value={candidate.first.user.id}>{candidate.first.comparison.name}</option><option value={candidate.second.user.id}>{candidate.second.comparison.name}</option></select></label><button type="button" onClick={() => void handleMergeUsers()} disabled={isMerging} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50">{isMerging ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <GitMerge className="h-4 w-4" />} Confirmar unificação</button></div>}
                 </div>;
               })}
@@ -386,13 +388,13 @@ export const UserManager: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <span className="text-[10px] uppercase font-bold text-slate-400 block">Usuários Ativos</span>
           <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1 block">
-            {users.filter(u => u.status === 'ATIVO').length}
+            {users.filter(u => (u.status || 'ATIVO') === 'ATIVO').length}
           </span>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <span className="text-[10px] uppercase font-bold text-slate-400 block">Administradores</span>
           <span className="text-xl font-black text-purple-600 dark:text-purple-400 mt-1 block">
-            {users.filter(u => u.role === 'ADMIN' || u.role === 'SUPER_ADMIN').length}
+            {users.filter(u => ['ADMIN', 'EMPRESA_SUPER_ADMIN', 'SUPER_ADMIN'].includes(u.role)).length}
           </span>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -406,14 +408,15 @@ export const UserManager: React.FC = () => {
       {/* Filter & Search Toolbar */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
             placeholder="Pesquisar por nome, e-mail ou telefone..."
-            className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-           autoComplete="tel" inputMode="tel" />
+            aria-label="Pesquisar usuário"
+            className="w-full pl-11 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+           autoComplete="off" />
         </div>
 
         <div className="flex items-center gap-2">
@@ -424,6 +427,7 @@ export const UserManager: React.FC = () => {
             className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           >
             <option value="ALL">Todas as Permissões</option>
+            <option value="EMPRESA_SUPER_ADMIN">Administrador da empresa</option>
             <option value="ADMIN">Administrador</option>
             <option value="SUPERVISOR">Supervisor</option>
             <option value="USUARIO">Operador</option>
@@ -432,6 +436,8 @@ export const UserManager: React.FC = () => {
           </select>
         </div>
       </div>
+
+      <p className="text-xs text-slate-500" role="status">Mostrando {filteredUsers.length} de {users.length} usuário{users.length === 1 ? '' : 's'} (os contadores acima são do total, sem filtro).</p>
 
       {/* Users Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
@@ -489,7 +495,7 @@ export const UserManager: React.FC = () => {
                           ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
                           : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300'
                       }`}>
-                        {u.status || 'ATIVO'}
+                        {userStatusLabel(u.status || 'ATIVO')}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-slate-500">
@@ -500,8 +506,8 @@ export const UserManager: React.FC = () => {
                         {isDemo ? (
                           <>
                             <span className="mr-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">Simulação</span>
-                            <button onClick={() => handleOpenEdit(u)} className="rounded-lg bg-indigo-50 px-2 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300" title="Editar somente na simulação"><Edit2 className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => handleDeleteUser(u.id, u.name)} className="rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300" title="Descartar simulação"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => handleOpenEdit(u)} className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300" title="Editar somente na simulação"><Edit2 className="h-3.5 w-3.5" /> Editar</button>
+                            <button onClick={() => handleDeleteUser(u.id, u.name)} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300" title="Descartar simulação"><Trash2 className="h-3.5 w-3.5" /> Descartar</button>
                           </>
                         ) : (
                           <>
@@ -526,8 +532,10 @@ export const UserManager: React.FC = () => {
                             )}
                             {canManageUsers && <button
                               onClick={() => handleDeleteUser(u.id, u.name)}
-                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-xs"
-                              title="Excluir usuário"
+                              disabled={u.id === user?.id}
+                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                              title={u.id === user?.id ? 'Você não pode excluir a própria conta' : 'Excluir usuário'}
+                              aria-label={u.id === user?.id ? 'Excluir usuário (desabilitado para a própria conta)' : `Excluir usuário ${u.name}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">Excluir</span>

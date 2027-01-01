@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, FileSearch, ShieldAlert, XCircle } from 'lucide-react';
 import { api } from '../../services/api';
 import { Driver, DriverCompanyLink } from '../../types';
+import { displayText, formatDateBR, formatPhoneBR, maskCpfBR } from '../../utils/format';
+import { linkStatusLabel } from '../../utils/labels';
 
 type LinkRow = DriverCompanyLink & { driver?: Driver; freightCode?: string; originCity?: string; destinationCity?: string };
 export const DriverCompanyLinkPanel: React.FC = () => {
@@ -12,7 +14,7 @@ export const DriverCompanyLinkPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const load = async () => {
-    try { setLoading(true); setError(null); setLinks(await api.getDriverCompanyLinks() as LinkRow[]); }
+    try { setLoading(true); setError(null); const data = await api.getDriverCompanyLinks() as LinkRow[]; setLinks(Array.isArray(data) ? data.filter((item, index) => data.findIndex(other => other.id === item.id) === index) : []); }
     catch (err: any) { setError(err.message || 'Não foi possível carregar as solicitações de motoristas.'); }
     finally { setLoading(false); }
   };
@@ -60,11 +62,11 @@ export const DriverCompanyLinkPanel: React.FC = () => {
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">{driver?.name || 'Motorista'}</h3>
-                      <span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${statusStyle}`}>{link.scope === 'EMPRESA' ? link.status === 'APROVADO' ? 'APTO NESTA EMPRESA' : link.status === 'RECUSADO' ? 'NÃO APTO NESTA EMPRESA' : link.status === 'REMOVIDO' ? 'VÍNCULO REMOVIDO' : link.status : link.status}</span>
+                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">{displayText(driver?.name, 'Motorista')}</h3>
+                      <span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${statusStyle}`}>{link.scope === 'EMPRESA' ? link.status === 'APROVADO' ? 'Apto nesta empresa' : link.status === 'RECUSADO' ? 'Não apto nesta empresa' : link.status === 'REMOVIDO' ? 'Vínculo removido' : linkStatusLabel(link.status) : linkStatusLabel(link.status)}</span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{driver?.city || 'Cidade não informada'}/{driver?.state || '--'} • {driver?.phone || 'Telefone não informado'}</p>
-                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{link.freightCode ? `Interesse no frete ${link.freightCode}: ${link.originCity || '--'} → ${link.destinationCity || '--'}` : 'Solicitação de vínculo com a empresa'}</p>
+                    <p className="mt-1 text-xs text-slate-500">{displayText(driver?.city, 'Cidade não informada')}/{displayText(driver?.state)} • {driver?.phone ? formatPhoneBR(driver.phone) : 'Telefone não informado'}</p>
+                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{link.freightCode ? `Interesse no frete ${link.freightCode}: ${displayText(link.originCity)} → ${displayText(link.destinationCity)}` : 'Solicitação de vínculo com a empresa'}</p>
                   </div>
                   {link.status === 'PENDENTE' && (
                     <div className="flex flex-wrap gap-2">
@@ -77,10 +79,10 @@ export const DriverCompanyLinkPanel: React.FC = () => {
                 </div>
                 {driver && (
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-[11px] text-slate-600 dark:bg-slate-950/60 dark:text-slate-300 sm:grid-cols-4">
-                    <span>CPF: <strong>{driver.cpf || '--'}</strong></span>
+                    <span>CPF: <strong>{maskCpfBR(driver.cpf)}</strong></span>
                     <span>CNH: <strong>{driver.cnh || '--'}</strong></span>
                     <span>Categoria: <strong>{driver.cnhCategory || '--'}</strong></span>
-                    <span>Validade: <strong>{driver.cnhExpiresAt || '--'}</strong></span>
+                    <span>Validade: <strong>{formatDateBR(driver.cnhExpiresAt)}</strong></span>
                   </div>
                 )}
               </article>
