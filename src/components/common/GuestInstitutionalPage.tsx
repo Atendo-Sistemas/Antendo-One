@@ -710,7 +710,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-600">Planos comerciais</p>
               <h2 id="planos-comerciais" className="mt-2 text-2xl md:text-3xl font-black text-slate-900 dark:text-white">Escolha a estrutura ideal para sua operação</h2>
               <p className="mt-3 text-slate-600 dark:text-slate-300">Teste grátis de {TRIAL_DAYS} dias sem cartão, após a aprovação do cadastro. Sem fidelidade: cancele quando quiser e seus dados não são apagados ao fim do teste. No plano anual, 20% de desconto.</p>
-              <p className="mt-2 text-sm text-slate-500">O Atendo One organiza a operação e <strong>não emite CT-e/MDF-e</strong>: ele trabalha junto com o emissor fiscal que sua empresa já usa.</p>
+              <p className="mt-2 text-sm text-slate-500">O Atendo One organiza a operação. <strong>O módulo de emissão de documentos ainda não está disponível</strong> e hoje o Atendo One não emite CT-e/MDF-e: ele trabalha junto com o emissor fiscal que sua empresa já usa.</p>
             </div>
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {(config?.plans?.length ? config.plans : CANONICAL_PLANS).filter(plan => plan.isActive).map(plan => (
@@ -777,7 +777,7 @@ export const GuestInstitutionalPage: React.FC<GuestInstitutionalPageProps> = ({ 
                   <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">O que é gestão de fretes?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">É a organização das etapas de cadastro, publicação, aceite, acompanhamento e encerramento de uma oportunidade de transporte.</p></details>
                   <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">Quem pode usar o Atendo One?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Transportadoras, equipes operacionais e motoristas podem usar os recursos conforme seus perfis e permissões.</p></details>
                   <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">Como começar?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Escolha o plano, cadastre a empresa e confirme o código enviado por WhatsApp. O cadastro passa por aprovação da nossa equipe; liberado o acesso, começa o teste grátis de {TRIAL_DAYS} dias sem cartão.</p></details>
-                  <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">O sistema emite CT-e ou MDF-e?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Não. O Atendo One cuida da gestão, da vitrine de fretes, dos motoristas e das notificações, e trabalha junto com o emissor fiscal que sua empresa já usa.</p></details>
+                  <details className="p-5"><summary className="cursor-pointer font-bold text-slate-900 dark:text-white">O sistema emite CT-e ou MDF-e?</summary><p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Ainda não: o módulo de emissão de documentos ainda não está disponível. O Atendo One cuida da gestão, da vitrine de fretes, dos motoristas e das notificações, e trabalha junto com o emissor fiscal que sua empresa já usa.</p></details>
                 </div>
               </div>
             </div>

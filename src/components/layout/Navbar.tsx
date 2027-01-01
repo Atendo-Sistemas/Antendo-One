@@ -135,7 +135,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const companyNavGroups = [
     { key: 'operacao', label: 'Operação', items: [['freights', 'Fretes'], ['operations', 'Central'], ['drivers', 'Motoristas'], ['company-stops', 'Paradas e hospedagens'], ...(canManageBilling ? [['driver-directory', 'Banco de motoristas'], ['driver-approvals', 'Aprovação de motoristas'], ['company-vehicles', 'Veículos próprios']] : []), ['expenses', 'Prestação de contas']] },
     { key: 'gestao', label: 'Gestão', items: [['budgets', 'Orçamentos'], ['clients', 'Clientes'], ['forms', 'Formulários'], ...(canManageDirectory ? [['users', 'Usuários']] : []), ...(canViewAudit ? [['audit', 'Auditoria']] : [])] },
-    { key: 'configuracoes', label: 'Configurações', items: [...(canManageBilling ? [['billing', 'Assinatura'], ['company-notification-templates', 'Mensagens'], ['company-email-config', 'E-mail da empresa'], ['freight-alerts', 'Alertas de frete']] : []), ...(canManageReportTemplates ? [['company-report-templates', 'Relatórios']] : []), ['notification-preferences', 'Preferências'], ['help', 'Ajuda']] }
+    { key: 'configuracoes', label: 'Configurações', items: [...(canManageBilling ? [['billing', 'Assinatura'], ['company-notification-templates', 'Mensagens'], ['company-email-config', 'E-mail da empresa'], ['freight-alerts', 'Alertas de frete']] : []), ...(canManageReportTemplates ? [['company-report-templates', 'Relatórios']] : []), ['notification-preferences', 'Preferências'], ['appearance', 'Aparência e identidade'], ['help', 'Ajuda']] }
   ];
   const renderMobileCompanyGroups = () => companyNavGroups.map((group) => (
     <div key={group.key} className="mt-3 first:mt-0">
@@ -480,7 +480,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ['freights', 'Fretes'], ['operations', 'Central'], ['budgets', 'Orçamentos'],
                   ['clients', 'Clientes'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios'],
                   ['expenses', 'Prestação de contas'], ['forms', 'Formulários'], ['users', 'Usuários'],
-                  ['audit', 'Auditoria'], ['notification-preferences', 'Preferências'], ['help', 'Ajuda']
+                  ['audit', 'Auditoria'], ['notification-preferences', 'Preferências'], ['appearance', 'Aparência e identidade'], ['help', 'Ajuda']
                 ].map(([tab, label]) => (
                   <button key={tab} type="button" onClick={() => setActiveTab(tab)} className={`px-3 py-1.5 rounded-lg text-xs lg:text-sm font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${activeTab === tab ? 'bg-indigo-600 text-white font-extrabold shadow-xs' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800'}`}>{label}</button>
                 ))}
@@ -491,7 +491,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   { key: 'saas', label: '👑 SaaS', color: 'purple', items: [['saas-tenants', 'Empresas'], ['content-management', 'Conteúdos']] },
                   { key: 'operacao', label: 'Operação', color: 'indigo', items: [['freights', 'Fretes'], ['clients', 'Clientes'], ['budgets', 'Orçamentos'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios'], ['company-stops', 'Paradas e hospedagens']] },
                   { key: 'controle', label: 'Controle', color: 'slate', items: [['expenses', 'Prestação de contas'], ['forms', 'Formulários'], ['users', 'Usuários'], ['audit', 'Auditoria']] },
-                  { key: 'sistema', label: 'Configurações', color: 'emerald', items: [['saas-config', 'Configurações'], ['notification-preferences', 'Preferências'], ['help', 'Ajuda']] }
+                  { key: 'sistema', label: 'Configurações', color: 'emerald', items: [['saas-config', 'Configurações'], ['notification-preferences', 'Preferências'], ['appearance', 'Aparência e identidade'], ['help', 'Ajuda']] }
                 ].map((group) => {
                   const active = group.items.some(([tab]) => tab === activeTab);
                   return (
@@ -660,7 +660,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ['freights', 'Fretes'], ['operations', 'Central'], ['budgets', 'Orçamentos'],
                 ['clients', 'Clientes'], ['drivers', 'Motoristas'], ['company-vehicles', 'Veículos próprios'],
                 ['expenses', 'Prestação de contas'], ['forms', 'Formulários'], ['users', 'Usuários'],
-                ['audit', 'Auditoria'], ['notification-preferences', 'Preferências'], ['help', 'Ajuda']
+                ['audit', 'Auditoria'], ['notification-preferences', 'Preferências'], ['appearance', 'Aparência e identidade'], ['help', 'Ajuda']
               ].map(([tab, label]) => <button key={tab} type="button" onClick={() => { setActiveTab(tab); setShowMobileMenu(false); }} className="w-full text-left px-3 py-2 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">{label}</button>)}
             </div>
           ) : (

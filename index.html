@@ -26,13 +26,11 @@
     <meta name="twitter:image" content="https://gestor.atendo.log.br/og-default.svg" />
     <script>
       try {
-        if (localStorage.getItem('theme') === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-          localStorage.setItem('theme', 'light');
-        }
-      } catch (e) {}
+        var saved = localStorage.getItem('atendo-one-theme') || localStorage.getItem('theme');
+        var estrada = saved === 'estrada' || saved === 'dark';
+        document.documentElement.dataset.theme = estrada ? 'estrada' : 'central';
+        document.documentElement.classList.toggle('dark', estrada);
+      } catch (e) { document.documentElement.dataset.theme = 'central'; }
     </script>
   </head>
   <body>

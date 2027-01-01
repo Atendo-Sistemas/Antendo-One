@@ -12,6 +12,7 @@ const FreightFormModal = lazy(() => import('./components/freight/FreightFormModa
 const UserManager = lazy(() => import('./components/users/UserManager').then(m => ({ default: m.UserManager })));
 const AuditLogViewer = lazy(() => import('./components/audit/AuditLogViewer').then(m => ({ default: m.AuditLogViewer })));
 const HelpPanel = lazy(() => import('./components/common/HelpPanel').then(m => ({ default: m.HelpPanel })));
+const AppearancePanel = lazy(() => import('./components/company/AppearancePanel').then(m => ({ default: m.AppearancePanel })));
 const SuperAdminDashboard = lazy(() => import('./components/superadmin/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
 const SaaSConfigPanel = lazy(() => import('./components/superadmin/SaaSConfigPanel').then(m => ({ default: m.SaaSConfigPanel })));
 const ContentManagementPanel = lazy(() => import('./components/superadmin/ContentManagementPanel').then(m => ({ default: m.ContentManagementPanel })));
@@ -99,15 +100,15 @@ const AppContent: React.FC = () => {
   const isDemo = user?.accountType === 'TEST' && tenant?.isDemo === true;
   const canAccessTab = (tab: string): boolean => {
     if (!user) return false;
-    if (isDemo) return ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'expenses', 'forms', 'users', 'audit', 'notification-preferences', 'help'].includes(tab);
-    if (isDriver) return ['driver-portal', 'driver-profile', 'expenses', 'notification-preferences', 'help'].includes(tab);
-    if (isSuperAdmin) return ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'freight-alerts', 'help'].includes(tab);
+    if (isDemo) return ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'expenses', 'forms', 'users', 'audit', 'notification-preferences', 'appearance', 'help'].includes(tab);
+    if (isDriver) return ['driver-portal', 'driver-profile', 'expenses', 'notification-preferences', 'appearance', 'help'].includes(tab);
+    if (isSuperAdmin) return ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'freight-alerts', 'appearance', 'help'].includes(tab);
     if (tab === 'driver-approvals') return isCompanyAdmin;
     if (tab === 'driver-directory') return isCompanyAdmin;
     if (['billing', 'company-notification-templates', 'company-email-config', 'freight-alerts', 'company-report-templates'].includes(tab)) return ['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(user.role);
     if (tab === 'users') return ['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(user.role);
     if (tab === 'audit') return ['EMPRESA_SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'].includes(user.role);
-    return ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'notification-preferences', 'help'].includes(tab);
+    return ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'notification-preferences', 'appearance', 'help'].includes(tab);
   };
   const defaultTab = isDriver ? 'driver-portal' : isSuperAdmin ? 'saas-tenants' : 'freights';
   const safeActiveTab = canAccessTab(activeTab) ? activeTab : defaultTab;
@@ -121,7 +122,7 @@ const AppContent: React.FC = () => {
   // Automatically adjust active tab when switching demo roles
   useEffect(() => {
     if (isDemo) {
-      const validDemoTabs = ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'expenses', 'forms', 'users', 'audit', 'notification-preferences', 'help'];
+      const validDemoTabs = ['freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'expenses', 'forms', 'users', 'audit', 'notification-preferences', 'appearance', 'help'];
       if (!validDemoTabs.includes(activeTab)) setActiveTab('freights');
       return;
     }
@@ -130,11 +131,11 @@ const AppContent: React.FC = () => {
       return;
     }
     if (user?.role === 'MOTORISTA') {
-      if (activeTab !== 'driver-portal' && activeTab !== 'driver-profile' && activeTab !== 'expenses' && activeTab !== 'notification-preferences' && activeTab !== 'help') {
+      if (activeTab !== 'driver-portal' && activeTab !== 'driver-profile' && activeTab !== 'expenses' && activeTab !== 'notification-preferences' && activeTab !== 'appearance' && activeTab !== 'help') {
         setActiveTab('driver-portal');
       }
     } else if (user?.role === 'SUPER_ADMIN') {
-      const validSuperAdminTabs = ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'freight-alerts', 'help'];
+      const validSuperAdminTabs = ['saas-tenants', 'freights', 'budgets', 'clients', 'operations', 'drivers', 'company-vehicles', 'company-stops', 'expenses', 'forms', 'users', 'audit', 'saas-config', 'content-management', 'notification-preferences', 'freight-alerts', 'appearance', 'help'];
       if (!validSuperAdminTabs.includes(activeTab)) {
         setActiveTab('saas-tenants');
       }
@@ -240,6 +241,10 @@ const AppContent: React.FC = () => {
             <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6">
               <NotificationConsentPanel />
             </div>
+          ) : safeActiveTab === 'appearance' ? (
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6">
+              <AppearancePanel />
+            </div>
           ) : safeActiveTab === 'help' ? (
             <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6">
               <HelpPanel role={user.role} />
@@ -271,6 +276,7 @@ const AppContent: React.FC = () => {
             {safeActiveTab === 'saas-config' && <SaaSConfigPanel onOpenContentManagement={() => setActiveTab('content-management')} />}
             {safeActiveTab === 'content-management' && <ContentManagementPanel />}
             {safeActiveTab === 'notification-preferences' && <NotificationConsentPanel mode="preferences" />}
+            {safeActiveTab === 'appearance' && <AppearancePanel />}
             {safeActiveTab === 'freight-alerts' && (isDemo ? <DemoRestrictedNotice title="Alertas indisponíveis no modo demo" description="A demonstração não permite alterar configurações de alertas da empresa." /> : isCompanyAdmin && tenant?.id ? <NotificationConsentPanel mode="freight-alerts" /> : <DemoRestrictedNotice title="Acesso restrito" description="Somente administradores da empresa podem configurar os alertas de frete." />)}
           </div>
         )}

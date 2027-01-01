@@ -1,0 +1,23 @@
+const assert = require('assert');
+const fs = require('fs');
+const read = (p) => fs.readFileSync(p, 'utf8');
+
+const theme = read('src/theme.ts');
+assert(theme.includes('Central de Controle') && theme.includes('Estrada Noturna'), 'temas pelo nome');
+assert(theme.includes('atendo-one-theme:'), 'tema salvo por usuário no aparelho');
+const css = read('src/index.css');
+assert(css.includes('html[data-theme="estrada"]') && css.includes('#f5a623'), 'paleta Estrada Noturna');
+assert(css.includes('--ao-bar:#132433') && css.includes('--ao-acc:#0a7a4b'), 'paleta Central de Controle');
+const toggle = read('src/components/common/ThemeToggle.tsx');
+assert(toggle.includes('Tema do painel') && toggle.includes('uiTheme'), 'seletor pelo nome salva no servidor');
+const panel = read('src/components/company/AppearancePanel.tsx');
+assert(panel.includes('Aparência e identidade') && panel.includes('Cor de ação') && panel.includes('módulo de emissão de documentos ainda não está disponível'), 'tela de aparência completa');
+const api = read('server/api.ts');
+assert(api.includes("'/tenant/appearance'") && api.includes("['central', 'estrada']"), 'endpoint de aparência validado');
+const app = read('src/App.tsx');
+assert(app.includes("'appearance'") && app.includes('AppearancePanel'), 'aba aparência acessível');
+const navbar = read('src/components/layout/Navbar.tsx');
+assert(navbar.includes('Aparência e identidade'), 'menu aparência');
+const home = read('src/components/common/GuestInstitutionalPage.tsx');
+assert(home.includes('módulo de emissão de documentos ainda não está disponível'), 'texto fiscal aprovado na home');
+console.log('layout-temas ok');

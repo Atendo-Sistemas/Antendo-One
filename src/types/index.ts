@@ -188,6 +188,7 @@ export interface Tenant {
   notificationSubscriptionId?: string;
   notificationBillingNextDueDate?: string;
   freightAlertConfig?: FreightAlertConfig;
+  appearance?: { accentColor?: string; logoUrl?: string; displayName?: string; defaultTheme?: 'central' | 'estrada' };
   isDemo?: boolean;
   atendoCrmTenantId?: string;
   atendoCrmProvisioningStatus?: 'NOT_REQUESTED' | 'PENDING' | 'PROVISIONED' | 'ERROR' | 'NOT_CONFIGURED';
@@ -234,6 +235,7 @@ export interface User {
   accountType?: 'REAL' | 'TEST';
   readOnly?: boolean;
   notificationConsents?: NotificationConsent;
+  uiTheme?: 'central' | 'estrada';
   driverId?: string; // If role is MOTORISTA
   password?: string; // For company logins
   lastLoginAt?: string;
