@@ -6,7 +6,7 @@
 
 const FORO_TERMS = '<h2>Foro e legislação aplicável</h2><p>Estes Termos são regidos pela legislação brasileira. Fica eleito o foro da comarca de São José do Rio Preto/SP para dirimir as controvérsias decorrentes destes Termos, ressalvadas as hipóteses de competência legal obrigatória, inclusive as de proteção ao consumidor quando aplicáveis.</p>';
 const FORO_PRIVACY = '<h2>Foro e legislação aplicável</h2><p>Esta Política é regida pela legislação brasileira, em especial a Lei Geral de Proteção de Dados (LGPD). Fica eleito o foro da comarca de São José do Rio Preto/SP para dirimir as controvérsias decorrentes desta Política, ressalvadas as hipóteses de competência legal obrigatória, inclusive as de proteção ao consumidor e os direitos do titular de dados quando aplicáveis.</p>';
-const FISCAL_DISCLAIMER = '<h2>Documentos fiscais</h2><p>O Atendo One organiza a operação de transporte e <strong>não emite CT-e nem MDF-e</strong>. A emissão dos documentos fiscais é feita pelo emissor que a empresa já utiliza; o Atendo One trabalha junto com ele, sem substituí-lo.</p>';
+const FISCAL_DISCLAIMER = '<h2>Documentos fiscais</h2><p>O Atendo One organiza a operação de transporte. <strong>O módulo de emissão de documentos ainda não está disponível</strong> e hoje o Atendo One não emite CT-e nem MDF-e. A emissão dos documentos fiscais é feita pelo emissor que a empresa já utiliza; o Atendo One trabalha junto com ele, sem substituí-lo.</p>';
 
 export type LegalKind = 'terms' | 'privacy' | null;
 
@@ -62,7 +62,7 @@ export function normalizePublicHtml(html: string, legal: LegalKind = null): stri
     else if (foroParagraph.test(out)) out = out.replace(foroParagraph, foro);
     else out += foro;
 
-    if (!/não emite CT-e nem MDF-e/i.test(out)) out += FISCAL_DISCLAIMER;
+    if (!/módulo de emissão de documentos ainda não está disponível/i.test(out)) out += FISCAL_DISCLAIMER;
   }
 
   return out;

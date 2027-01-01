@@ -392,6 +392,7 @@ export const api = {
   async markNotificationRead(id: string) { return request<any>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PUT' }); },
   async markAllNotificationsRead() { return request<any>('/notifications/mark-all-read', { method: 'PUT' }); },
   async updateProfile(data: any) { return request<any>('/auth/profile', { method: 'PUT', body: JSON.stringify(data) }); },
+  async updateTenantAppearance(data: any) { return request<any>('/tenant/appearance', { method: 'PUT', body: JSON.stringify(data) }); },
   async switchDemoUser(userId: string) { return request<any>('/auth/switch-demo', { method: 'POST', body: JSON.stringify({ userId }) }); },
   async startDemoSession(userId?: string) { return request<any>('/auth/demo-session', { method: 'POST', body: JSON.stringify(userId ? { userId } : {}) }); },
   async startSupportSession(targetUserId: string) { return request<any>('/support/sessions', { method: 'POST', body: JSON.stringify({ targetUserId }) }); },

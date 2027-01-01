@@ -2993,6 +2993,30 @@ apiRouter.delete('/posts/:id', async (req: AuthenticatedRequest, res: Response) 
    1. AUTH & USER IDENTITY
    ========================================================================= */
 
+
+// Aparência e identidade da empresa: cor de ação, logo, nome exibido e
+// tema padrão. Só administrador da própria empresa (ou super admin).
+apiRouter.put('/tenant/appearance', async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user) return res.status(401).json({ error: 'Não autenticado' });
+  const isSuper = req.user.role === 'SUPER_ADMIN';
+  const tenantId = isSuper ? String(req.body?.tenantId || req.user.tenantId || '') : String(req.user.tenantId || '');
+  if (!isSuper && !['EMPRESA_SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) return res.status(403).json({ error: 'Apenas o administrador da empresa pode alterar a aparência.' });
+  const tenant = db.tenants.find(item => item.id === tenantId);
+  if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const accentColor = req.body?.accentColor === undefined ? tenant.appearance?.accentColor : String(req.body.accentColor || '').trim();
+  const logoUrl = req.body?.logoUrl === undefined ? tenant.appearance?.logoUrl : String(req.body.logoUrl || '').trim().slice(0, 500);
+  const displayName = req.body?.displayName === undefined ? tenant.appearance?.displayName : String(req.body.displayName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+  const defaultTheme = req.body?.defaultTheme === undefined ? tenant.appearance?.defaultTheme : req.body.defaultTheme;
+  if (accentColor && !/^#[0-9a-fA-F]{6}$/.test(accentColor)) return res.status(400).json({ error: 'Cor de ação inválida. Use o formato #RRGGBB.' });
+  if (logoUrl && !/^https:\/\/[^\s]+$/.test(logoUrl)) return res.status(400).json({ error: 'Logo inválida. Informe um endereço https válido ou deixe vazio.' });
+  if (defaultTheme !== undefined && !['central', 'estrada'].includes(defaultTheme)) return res.status(400).json({ error: 'Tema padrão inválido.' });
+  tenant.appearance = { accentColor: accentColor || undefined, logoUrl: logoUrl || undefined, displayName: displayName || undefined, defaultTheme };
+  tenant.updatedAt = new Date().toISOString();
+  db.addAuditLog({ ip: requestIp(req), tenantId: tenant.id, userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'UPDATE_APPEARANCE', entity: 'Tenant', entityId: tenant.id, details: 'Aparência e identidade da empresa atualizadas.' });
+  await db.persistNow();
+  return res.json({ appearance: tenant.appearance });
+});
+
 // Get current logged-in user profile
 apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => {
   if (!req.user) {
@@ -4810,7 +4834,8 @@ apiRouter.put('/auth/profile', async (req: AuthenticatedRequest, res: Response) 
     return res.status(404).json({ error: 'Usuário não encontrado' });
   }
 
-  const { name, email, phone, password } = req.body || {};
+  const { name, email, phone, password, uiTheme } = req.body || {};
+  if (uiTheme !== undefined && !['central', 'estrada'].includes(uiTheme)) return res.status(400).json({ error: 'Tema inválido. Escolha Central de Controle ou Estrada Noturna.' });
   const normalizedName = name === undefined ? user.name : String(name).replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
   const normalizedEmail = email === undefined ? user.email : String(email).trim().toLowerCase().slice(0, 254);
   const normalizedPhone = phone === undefined ? user.phone : String(phone).trim().slice(0, 30);
@@ -4821,6 +4846,7 @@ apiRouter.put('/auth/profile', async (req: AuthenticatedRequest, res: Response) 
   const profilePasswordChanged = Boolean(password && password.trim());
   const profilePasswordHash = profilePasswordChanged ? await bcrypt.hash(password.trim(), 12) : undefined;
   user.name = normalizedName;
+  if (uiTheme !== undefined) (user as any).uiTheme = uiTheme;
   user.email = normalizedEmail;
   user.phone = normalizedPhone;
   if (profilePasswordHash) {
