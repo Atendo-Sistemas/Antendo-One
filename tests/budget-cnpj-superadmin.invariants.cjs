@@ -13,5 +13,5 @@ assert.match(client, /create: \(data: any, tenantId\?: string\)/);
 assert.match(budget, /Selecione a empresa do orçamento antes de consultar o CNPJ/);
 assert.match(budget, /tenantApi\.getTenants/);
 assert.match(budget, /clientApi\.lookupCnpj\(cnpj, isSuperAdmin \? selectedTenantId : undefined\)/);
-assert.match(budget, /clientApi\.create\(/);
+assert.doesNotMatch(budget, /clientApi\.create\(/); // consultar CNPJ não salva escondido (auditoria 2027-01-01)
 console.log('BUDGET_CNPJ_SUPERADMIN_INVARIANTS_OK');

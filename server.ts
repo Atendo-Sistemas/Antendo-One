@@ -7,6 +7,7 @@ import fs from 'fs';
 import { apiRouter } from './server/api';
 import { sanitizeServerHtml } from './server/sanitizeHtml';
 import { db } from './server/db';
+import { trustedProxySetting } from './server/clientIp';
 
 dotenv.config();
 
@@ -17,15 +18,14 @@ async function startServer() {
     throw new Error('PORT inválida.');
   }
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', trustedProxySetting());
 
   const requireHttps = process.env.REQUIRE_HTTPS === 'true' || (process.env.NODE_ENV === 'production' && String(process.env.APP_URL || '').startsWith('https://'));
   app.use((req, res, next) => {
-    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-    const isHttps = forwardedProto === 'https' || req.secure;
-    if (requireHttps && !isHttps && req.path !== '/api/health') {
-      const host = String(req.headers.host || '').split(',')[0].trim();
-      if (!host) return res.status(400).json({ error: 'Host inválido.' });
+    if (requireHttps && !req.secure && req.path !== '/api/health') {
+      const host = String(req.headers.host || '').split(',')[0].trim().toLowerCase();
+      const allowedHosts = new Set([process.env.APP_URL || '', process.env.CORS_ALLOWED_ORIGINS || ''].join(',').split(',').map((origin) => { try { return new URL(origin.trim()).host.toLowerCase(); } catch { return ''; } }).filter(Boolean));
+      if (!host || (allowedHosts.size > 0 && !allowedHosts.has(host))) return res.status(400).json({ error: 'Host inválido.' });
       return res.redirect(308, `https://${host}${req.originalUrl}`);
     }
     next();
@@ -51,8 +51,7 @@ async function startServer() {
   });
   app.use((req, res, next) => {
     if (!String(req.headers.cookie || '').split(';').some(cookie => cookie.trim().startsWith('atendo_csrf='))) {
-      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-      const secure = forwardedProto === 'https' || req.secure || process.env.NODE_ENV === 'production' || String(process.env.APP_URL || '').startsWith('https://');
+      const secure = req.secure || process.env.NODE_ENV === 'production' || String(process.env.APP_URL || '').startsWith('https://');
       res.append('Set-Cookie', `atendo_csrf=${encodeURIComponent(randomUUID())}; Path=/; SameSite=Lax${secure ? '; Secure' : ''}`);
     }
     next();
@@ -65,8 +64,7 @@ async function startServer() {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'sha256-b7b03057e94fe25acc9a10366b6cc21263896dd2ad2eac92946794b1306f9f6e' https://off.atendo.log.br; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://off.atendo.log.br; frame-src 'self' https://off.atendo.log.br; worker-src 'self' blob:; form-action 'self'");
-    const forwardedProto = String(res.req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    if (forwardedProto === 'https' || res.req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    if (res.req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
   });
 

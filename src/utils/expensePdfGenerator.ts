@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { TripExpenseReport, TripExpenseItem, TenantReportTemplate } from '../types';
 import { addReportFooters, resolveReportBranding, slugForFilename, type ReportCompanyInfo, type ReportSystemInfo } from './reportBranding';
+import { displayText, formatBRL, formatDateBR, formatKm, formatNumberBR, safeNumber } from './format';
 
 export interface GenerateExpensePdfOptions {
   download?: boolean;
@@ -47,7 +48,7 @@ export const generateExpenseReportPdf = (
   const branding = resolveReportBranding(options.company, options.system);
   const reportTitle = options.template?.title || 'Prestação de Contas & Despesas de Viagem';
   const reportSubtitle = options.template?.subtitle || 'Relatório operacional e financeiro da viagem';
-  const filename = options.filename || `Prestacao_Contas_${slugForFilename(branding.companyName)}_${report.freightCode || report.id.slice(0, 6)}_${slugForFilename(report.driverName)}.pdf`;
+  const filename = options.filename || `Prestacao_Contas_${slugForFilename(branding.companyName)}_${report.freightCode || 'sem-frete'}_${slugForFilename(report.driverName)}.pdf`;
 
   // Colors
   const darkSlate = [15, 23, 42]; // Slate 900
@@ -110,11 +111,11 @@ export const generateExpenseReportPdf = (
   doc.text(`Placa: ${report.vehiclePlate || 'N/D'} / Chassi: ${report.chassis || 'N/D'}`, 80, y + 31);
 
   // Col 3
-  doc.text(`Km Inicial: ${report.initialKm.toLocaleString('pt-BR')} km`, 144, y + 13);
-  doc.text(`Km Final: ${report.finalKm.toLocaleString('pt-BR')} km`, 144, y + 19);
-  doc.text(`Km Total Rodado: ${report.totalKm.toLocaleString('pt-BR')} km`, 144, y + 25);
+  doc.text(`Km inicial: ${formatKm(report.initialKm)}`, 144, y + 13);
+  doc.text(`Km final: ${formatKm(report.finalKm)}`, 144, y + 19);
+  doc.text(`Km total rodado: ${formatKm(report.totalKm)}`, 144, y + 25);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Média Combustível: ${report.averageKmPerLiter > 0 ? `${report.averageKmPerLiter.toFixed(2)} km/L` : 'N/D'}`, 144, y + 31);
+  doc.text(`Média Combustível: ${(safeNumber(report.averageKmPerLiter) ?? 0) > 0 ? `${formatNumberBR(report.averageKmPerLiter, 2)} km/L` : '—'}`, 144, y + 31);
 
   y += 42;
 
@@ -135,7 +136,7 @@ export const generateExpenseReportPdf = (
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(30, 41, 59);
-  doc.text(`R$ ${report.advanceAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 16, y + 21);
+  doc.text(formatBRL(report.advanceAmount), 16, y + 21);
 
   // Box 2: Total Despesas Realizadas
   doc.setFont('helvetica', 'normal');
@@ -152,7 +153,7 @@ export const generateExpenseReportPdf = (
   const driverLabor = report.driverLaborAmount || 0;
   const totalB = driverPaidExpenses + driverLabor;
   
-  doc.text(`R$ ${totalB.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 65, y + 21);
+  doc.text(formatBRL(totalB), 65, y + 21);
 
   // Box 3: Saldo Final (A - B)
   doc.setFont('helvetica', 'normal');
@@ -170,7 +171,7 @@ export const generateExpenseReportPdf = (
   } else {
     doc.setTextColor(217, 119, 6); // Âmbar
   }
-  doc.text(`R$ ${Math.abs(balance).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 135, y + 21);
+  doc.text(formatBRL(Math.abs(balance)), 135, y + 21);
 
   y += 32;
 
@@ -222,21 +223,24 @@ export const generateExpenseReportPdf = (
       doc.setTextColor(30, 41, 59);
 
       // Data
-      const formattedDate = item.date ? item.date.split('-').reverse().join('/') : '-';
+      const formattedDate = formatDateBR(item.date);
       doc.text(formattedDate, 15, y + 5.5);
 
       // Descrição Completa (Categoria + Detalhe)
       const catLabel = CATEGORY_LABELS[item.category] || item.category;
-      let extraDesc = `${item.establishmentName || item.description || '-'}`;
+      let extraDesc = displayText(item.establishmentName || item.description);
+      if (item.category === 'HOSPEDAGEM' && item.nightsCount) {
+        extraDesc += ` (${item.nightsCount} ${item.nightsCount === 1 ? 'noite' : 'noites'})`;
+      }
       if (item.category === 'ABASTECIMENTO' && item.liters) {
-        extraDesc += ` (${item.liters.toFixed(1)}L${item.arlaLiters ? `+Arla` : ''})`;
+        extraDesc += ` (${formatNumberBR(item.liters, 1)} L${item.arlaLiters ? ' + Arla' : ''})`;
       }
       const fullDesc = `${catLabel} - ${extraDesc}`;
       doc.text(fullDesc.slice(0, 46), 32, y + 5.5);
 
       // Valores
       const isDriverPaidItem = ['ADIANTAMENTO_EMPRESA', 'DINHEIRO_PROPRIO', 'PIX_PROPRIO'].includes(item.paymentMethod);
-      const strAmount = `R$ ${item.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const strAmount = formatBRL(item.amount);
       
       doc.setFont('helvetica', 'bold');
       if (isDriverPaidItem) {
@@ -272,7 +276,7 @@ export const generateExpenseReportPdf = (
       doc.text('-', 15, y + 5.5);
       doc.setFont('helvetica', 'bold');
       doc.text('VALOR MÃO DE OBRA MOTORISTA KM', 32, y + 5.5);
-      doc.text(`R$ ${report.driverLaborAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 115, y + 5.5);
+      doc.text(formatBRL(report.driverLaborAmount), 115, y + 5.5);
       doc.setFont('helvetica', 'normal');
       doc.text('R$ 0,00', 145, y + 5.5);
       doc.text('Serviço', 172, y + 5.5);
@@ -291,8 +295,8 @@ export const generateExpenseReportPdf = (
   const totalMotorista = totalB;
   const totalEmpresa = report.totalExpenses - driverPaidExpenses; // company paid
   
-  doc.text(`R$ ${totalMotorista.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 115, y + 5.5);
-  doc.text(`R$ ${totalEmpresa.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 145, y + 5.5);
+  doc.text(formatBRL(totalMotorista), 115, y + 5.5);
+  doc.text(formatBRL(totalEmpresa), 145, y + 5.5);
 
   y += 14;
 
@@ -376,7 +380,7 @@ export const generateExpenseReportPdf = (
         doc.setTextColor(darkSlate[0], darkSlate[1], darkSlate[2]);
         doc.setFontSize(8);
         doc.setFont('helvetica', 'bold');
-        doc.text(`Comprovante #${idx + 1}: ${CATEGORY_LABELS[item.category] || item.category} - R$ ${item.amount.toFixed(2)} (${item.establishmentName || item.description})`, 14, photoY);
+        doc.text(`Comprovante #${idx + 1}: ${CATEGORY_LABELS[item.category] || item.category} - ${formatBRL(item.amount)} (${displayText(item.establishmentName || item.description)})`, 14, photoY);
         
         doc.addImage(url, 'JPEG', 14, photoY + 3, 100, 110, undefined, 'FAST');
         

@@ -50,9 +50,21 @@ export const AdminSeoOverviewPanel: React.FC<Props> = ({ onOpenContentManagement
     load();
   }, []);
 
-  const items = data?.content || [];
-  const published = useMemo(() => items.filter(item => item.isPublished !== false), [items]);
-  const indexable = useMemo(() => items.filter(item => item.isIndexable !== false), [items]);
+  // O catálogo público já vem só com itens publicados e indexáveis (o
+  // servidor filtra e nem envia os flags): contar "publicados/indexáveis"
+  // aqui daria sempre o total. Contagem estável = total, páginas e posts,
+  // sem duplicar slug repetido entre página e post.
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    return (data?.content || []).filter(item => {
+      const key = `${item.kind || 'page'}:${item.slug}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [data]);
+  const pagesCount = useMemo(() => items.filter(item => item.kind !== 'post').length, [items]);
+  const postsCount = useMemo(() => items.filter(item => item.kind === 'post').length, [items]);
   const seoActive = data?.seo?.allowIndexing !== false;
 
   return (
@@ -94,14 +106,14 @@ export const AdminSeoOverviewPanel: React.FC<Props> = ({ onOpenContentManagement
           <p className="mt-1 text-xs text-slate-500">Páginas e posts retornados pelo catálogo público.</p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Publicados</p>
-          <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">{loading ? '—' : published.length}</p>
-          <p className="mt-1 text-xs text-slate-500">Itens visíveis nas rotas públicas.</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Páginas públicas</p>
+          <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">{loading ? '—' : pagesCount}</p>
+          <p className="mt-1 text-xs text-slate-500">Publicadas e indexáveis nas rotas públicas.</p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Indexáveis</p>
-          <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">{loading ? '—' : indexable.length}</p>
-          <p className="mt-1 text-xs text-slate-500">Itens elegíveis para sitemap e buscadores.</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Posts públicos</p>
+          <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">{loading ? '—' : postsCount}</p>
+          <p className="mt-1 text-xs text-slate-500">Publicados e indexáveis, elegíveis para sitemap e buscadores.</p>
         </div>
       </div>
 
@@ -116,7 +128,7 @@ export const AdminSeoOverviewPanel: React.FC<Props> = ({ onOpenContentManagement
         {loading ? <div className="px-5 py-10 text-center text-sm text-slate-500">Carregando catálogo público…</div> : items.length === 0 ? <div className="px-5 py-10 text-center text-sm text-slate-500">Nenhum conteúdo público foi retornado.</div> : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {items.map(item => (
-              <div key={item.slug} className="flex flex-col lg:flex-row lg:items-center gap-4 px-5 py-4">
+              <div key={`${item.kind || 'page'}:${item.slug}`} className="flex flex-col lg:flex-row lg:items-center gap-4 px-5 py-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{item.title}</h4>

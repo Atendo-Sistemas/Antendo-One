@@ -13,7 +13,7 @@ type Registration = {
   city: string;
   state: string;
 };
-const initialRegistration: Registration = { name: '', email: '', phone: '', cpf: '', cnh: '', cnhCategory: 'E', cnhExpiresAt: '', city: '', state: '' };
+const initialRegistration: Registration = { name: '', email: '', phone: '', cpf: '', cnh: '', cnhCategory: '', cnhExpiresAt: '', city: '', state: '' };
 const inputClass = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-white';
 
 export const PublicDriverRegistrationModal: React.FC<{ onClose: () => void; standalone?: boolean }> = ({ onClose, standalone = false }) => {
@@ -68,7 +68,7 @@ export const PublicDriverRegistrationModal: React.FC<{ onClose: () => void; stan
             <label className="text-xs font-semibold">Telefone / WhatsApp *<input required value={registration.phone} onChange={event => setField('phone', event.target.value)} placeholder="(11) 99999-9999" className={inputClass}  autoComplete="tel" inputMode="tel" /></label>
             <label className="text-xs font-semibold">CPF *<input required value={registration.cpf} onChange={event => setField('cpf', event.target.value)} className={inputClass}  inputMode="numeric" /></label>
             <label className="text-xs font-semibold">CNH *<input required value={registration.cnh} onChange={event => setField('cnh', event.target.value)} className={inputClass} /></label>
-            <label className="text-xs font-semibold">Categoria CNH *<select value={registration.cnhCategory} onChange={event => setField('cnhCategory', event.target.value)} className={inputClass}><option>B</option><option>C</option><option>D</option><option>E</option></select></label>
+            <label className="text-xs font-semibold">Categoria CNH *<select required value={registration.cnhCategory} onChange={event => setField('cnhCategory', event.target.value)} className={inputClass}><option value="">Selecione a categoria</option><option value="B">B</option><option value="C">C</option><option value="D">D</option><option value="E">E</option></select><span className="mt-1 block font-normal text-slate-500">Escolha a categoria que está na sua CNH — ela define quais veículos você pode dirigir.</span></label>
             <label className="text-xs font-semibold">Validade da CNH *<input required type="date" value={registration.cnhExpiresAt} onChange={event => setField('cnhExpiresAt', event.target.value)} className={inputClass} /></label>
             <label className="text-xs font-semibold">Cidade *<input required value={registration.city} onChange={event => setField('city', event.target.value)} className={inputClass} /></label>
             <label className="text-xs font-semibold">UF *<input required maxLength={2} value={registration.state} onChange={event => setField('state', event.target.value.toUpperCase())} className={inputClass}  autoCapitalize="characters" /></label>

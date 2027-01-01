@@ -1,7 +1,7 @@
 {
   "name": "atendo-one",
   "private": true,
-  "version": "1.8.94",
+  "version": "1.8.96",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -47,7 +47,8 @@
     "react-quill-new": "3.7.0",
     "sanitize-html": "2.17.7",
     "vite": "^6.2.3",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "proxy-addr": "2.0.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { Freight, FreightStatus, VehicleType } from '../../types';
 import { api, userFacingError } from '../../services/api';
 import { StatusBadge, VehicleBadge } from '../common/Badge';
+import { dedupeById, displayText, formatBRL, formatDateBR, formatKm, formatNumberBR, safeNumber } from '../../utils/format';
+import { freightStatusLabel } from '../../utils/labels';
 import { FreightFormModal } from '../freight/FreightFormModal';
 import { FreightDetailModal } from '../freight/FreightDetailModal';
 import { WhatsAppConfigModal } from '../common/WhatsAppConfigModal';
@@ -51,7 +53,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
     try {
       setLoading(true);
       const data = await api.getFreights();
-      setFreights(data);
+      setFreights(dedupeById(Array.isArray(data) ? data : []));
       setLoadError('');
     } catch (err) {
       console.error('Erro ao carregar fretes:', err);
@@ -78,24 +80,30 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
     }
   };
 
-  // Compute summary stats
+  // Compute summary stats — every status is counted so the cards add up
+  // to the total (rascunho/aguardando/aprovado/cancelado included).
   const totalFreights = freights.length;
-  const availableCount = freights.filter(f => ['PUBLICADO', 'DISPONIVEL'].includes(f.status)).length;
-  const reservedCount = freights.filter(f => f.status === 'RESERVADO').length;
-  const inProgressCount = freights.filter(f => ['EM_COLETA', 'COLETADO', 'EM_TRANSITO'].includes(f.status)).length;
-  const completedCount = freights.filter(f => ['ENTREGUE', 'FINALIZADO'].includes(f.status)).length;
-  const totalValue = freights.reduce((acc, f) => acc + (f.payment?.price || 0), 0);
+  const countByStatus = (statuses: string[]) => freights.filter(f => statuses.includes(f.status)).length;
+  const draftCount = countByStatus(['RASCUNHO']);
+  const awaitingCount = countByStatus(['AGUARDANDO_APROVACAO', 'APROVADO']);
+  const availableCount = countByStatus(['PUBLICADO', 'DISPONIVEL']);
+  const reservedCount = countByStatus(['RESERVADO']);
+  const inProgressCount = countByStatus(['EM_COLETA', 'COLETADO', 'EM_TRANSITO']);
+  const completedCount = countByStatus(['ENTREGUE', 'FINALIZADO']);
+  const cancelledCount = countByStatus(['CANCELADO']);
+  const otherCount = totalFreights - (draftCount + awaitingCount + availableCount + reservedCount + inProgressCount + completedCount + cancelledCount);
+  const totalValue = freights.reduce((acc, f) => acc + (safeNumber(f.payment?.price) ?? 0), 0);
 
   // Filtered freights
   const filteredFreights = freights.filter(f => {
     if (statusFilter !== 'ALL' && f.status !== statusFilter) return false;
-    if (vehicleFilter !== 'ALL' && f.requirements.vehicleType !== vehicleFilter) return false;
+    if (vehicleFilter !== 'ALL' && f.requirements?.vehicleType !== vehicleFilter) return false;
     if (searchCity) {
-      const term = searchCity.toLowerCase();
-      const matchOrigin = f.origin.city.toLowerCase().includes(term) || f.origin.state.toLowerCase().includes(term);
-      const matchDest = f.destination.city.toLowerCase().includes(term) || f.destination.state.toLowerCase().includes(term);
-      const matchCode = f.code.toLowerCase().includes(term);
-      const matchDriver = (f.assignedDriverName || '').toLowerCase().includes(term);
+      const term = displayText(searchCity, '').toLowerCase();
+      const matchOrigin = displayText(f.origin?.city, '').toLowerCase().includes(term) || displayText(f.origin?.state, '').toLowerCase().includes(term);
+      const matchDest = displayText(f.destination?.city, '').toLowerCase().includes(term) || displayText(f.destination?.state, '').toLowerCase().includes(term);
+      const matchCode = displayText(f.code, '').toLowerCase().includes(term);
+      const matchDriver = displayText(f.assignedDriverName, '').toLowerCase().includes(term);
       if (!matchOrigin && !matchDest && !matchCode && !matchDriver) return false;
     }
     return true;
@@ -111,7 +119,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
             <span>Gestão Operacional de Fretes</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Empresa: <strong className="text-slate-800 dark:text-slate-200">{tenant?.name || 'TransLog Brasil'}</strong> • {totalFreights} fretes cadastrados
+            Empresa: <strong className="text-slate-800 dark:text-slate-200">{displayText(tenant?.name, 'Empresa')}</strong> • {totalFreights} fretes cadastrados
           </p>
         </div>
 
@@ -152,7 +160,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
       <AdBannerSlot placement="FREIGHTS" />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Geral</span>
           <span className="text-2xl font-black text-slate-900 dark:text-white block mt-1">{totalFreights}</span>
@@ -183,14 +191,33 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
           <span className="text-[11px] text-teal-600/70 font-medium">entregas finalizadas</span>
         </div>
 
+        <div className="bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Rascunhos</span>
+          <span className="text-2xl font-black text-slate-700 dark:text-slate-200 block mt-1">{draftCount}</span>
+          <span className="text-[11px] text-slate-500 font-medium">ainda não publicados</span>
+        </div>
+
+        <div className="bg-violet-50/50 dark:bg-violet-950/20 p-4 rounded-xl border border-violet-100 dark:border-violet-900/30 shadow-2xs">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-300 block">Aguardando / Aprovados</span>
+          <span className="text-2xl font-black text-violet-600 dark:text-violet-400 block mt-1">{awaitingCount}</span>
+          <span className="text-[11px] text-violet-600/70 font-medium">em aprovação da empresa</span>
+        </div>
+
+        <div className="bg-rose-50/50 dark:bg-rose-950/20 p-4 rounded-xl border border-rose-100 dark:border-rose-900/30 shadow-2xs">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 block">Cancelados{otherCount > 0 ? ' / Outros' : ''}</span>
+          <span className="text-2xl font-black text-rose-600 dark:text-rose-400 block mt-1">{cancelledCount + Math.max(otherCount, 0)}</span>
+          <span className="text-[11px] text-rose-600/70 font-medium">fora da operação</span>
+        </div>
+
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Faturamento Fretes</span>
-          <span className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400 block mt-1 truncate">
-            R$ {totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Volume total dos fretes</span>
+          <span className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400 block mt-1">
+            {formatBRL(totalValue)}
           </span>
           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">valor total operado</span>
         </div>
       </div>
+      <p className="-mt-3 text-[11px] text-slate-500">Os cartões por situação somam o total geral ({totalFreights}): rascunhos, aguardando/aprovados, disponíveis, reservados, em trânsito, concluídos e cancelados.</p>
 
       {/* Filter Toolbar */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -212,16 +239,10 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
             onChange={e => setStatusFilter(e.target.value)}
             className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
           >
-            <option value="ALL">Todos os Status</option>
-            <option value="AGUARDANDO_APROVACAO">Aguardando aprovação</option>
-            <option value="APROVADO">Aprovado</option>
-            <option value="DISPONIVEL">Disponível</option>
-            <option value="RESERVADO">Reservado</option>
-            <option value="EM_COLETA">Em Coleta</option>
-            <option value="EM_TRANSITO">Em Trânsito</option>
-            <option value="ENTREGUE">Entregue</option>
-            <option value="FINALIZADO">Finalizado</option>
-            <option value="CANCELADO">Cancelado</option>
+            <option value="ALL">Todas as situações</option>
+            {(['RASCUNHO', 'AGUARDANDO_APROVACAO', 'APROVADO', 'PUBLICADO', 'DISPONIVEL', 'RESERVADO', 'EM_COLETA', 'COLETADO', 'EM_TRANSITO', 'ENTREGUE', 'FINALIZADO', 'CANCELADO'] as FreightStatus[]).map(status => (
+              <option key={status} value={status}>{freightStatusLabel(status)}</option>
+            ))}
           </select>
 
           {/* Vehicle Filter */}
@@ -283,15 +304,15 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
 
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-slate-900 dark:text-white">
-                        {freight.origin.city}/{freight.origin.state} ➡️ {freight.destination.city}/{freight.destination.state}
+                        {displayText(freight.origin?.city)}/{displayText(freight.origin?.state)} ➡️ {displayText(freight.destination?.city)}/{displayText(freight.destination?.state)}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {freight.distanceKm} km aprox.
+                        {formatKm(freight.distanceKm)} aprox.
                       </div>
                     </td>
 
                     <td className="py-3.5 px-4 font-medium text-slate-700 dark:text-slate-300">
-                      {new Date(freight.origin.date).toLocaleDateString()}
+                      {formatDateBR(freight.origin?.date)}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -299,12 +320,12 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
                         <VehicleBadge type={freight.requirements.vehicleType} />
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[150px]">
-                        {(freight.cargo.weightKg / 1000).toFixed(1)}t • {freight.cargo.description}
+                        {formatNumberBR((safeNumber(freight.cargo?.weightKg) ?? 0) / 1000, 1)} t • {displayText(freight.cargo?.description)}
                       </div>
                     </td>
 
                     <td className="py-3.5 px-4 font-black text-emerald-600 dark:text-emerald-400">
-                      R$ {freight.payment.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      {formatBRL(freight.payment?.price)}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -312,7 +333,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
                         <div className="flex items-center gap-2">
                           <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                           <div>
-                            <span className="font-bold text-slate-900 dark:text-white block">{freight.assignedDriverName}</span>
+                            <span className="font-bold text-slate-900 dark:text-white block">{displayText(freight.assignedDriverName)}</span>
                             <span className="text-[11px] text-slate-500">{freight.assignedVehiclePlate}</span>
                           </div>
                         </div>
@@ -377,7 +398,7 @@ export const CompanyDashboard: React.FC<{ onOpenDriverRegistration?: () => void 
             if (exists) {
               return prev.map(f => f.id === saved.id ? saved : f);
             }
-            return [saved, ...prev];
+            return dedupeById([saved, ...prev]);
           });
           setEditingFreight(null);
         }}

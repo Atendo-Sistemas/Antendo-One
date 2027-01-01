@@ -9,7 +9,7 @@ if (!api.includes("'/public/cep'")) throw new Error('CEP_PUBLIC_PATH_MISSING');
 if (!api.includes("apiRouter.get('/public/cep'")) throw new Error('CEP_ENDPOINT_MISSING');
 if (!api.includes('viacep.com.br/ws')) throw new Error('CEP_PROVIDER_MISSING');
 if (!client.includes('lookupCep')) throw new Error('CEP_CLIENT_MISSING');
-if (!cep.includes('Buscar CEP') || !cep.includes('publicTrackingApi.lookupCep')) throw new Error('CEP_COMPONENT_MISSING');
+if (!cep.includes('Consultar CEP') || !cep.includes('publicTrackingApi.lookupCep')) throw new Error('CEP_COMPONENT_MISSING');
 if (!budget.includes('CepLookupField') || !budget.includes('onFound={data => setDraft')) throw new Error('BUDGET_CEP_FIELD_MISSING');
 if (!freight.includes('CepLookupField') || !freight.includes('setOriginAddress(data.address')) throw new Error('FREIGHT_CEP_FIELD_MISSING');
 const directionsBlock = api.slice(api.indexOf("apiRouter.get('/mapbox/directions'"), api.indexOf("apiRouter.get('/public/mapbox/geocode'"));

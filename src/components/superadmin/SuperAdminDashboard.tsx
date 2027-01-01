@@ -5,6 +5,7 @@ import { api, tenantApi } from '../../services/api';
 import { Tenant, OperationType, Metrics, Invoice } from '../../types';
 import { ShieldAlert, RefreshCw, Search, Building2, Plus, Edit, X, FileText, CheckCircle2, Lock, Unlock, Settings, Users, Activity, ExternalLink, Download, Trash2, DollarSign, Bell, Receipt, History } from 'lucide-react';
 import { AddressAutocomplete } from '../common/AddressAutocomplete';
+import { formatBRL, formatCnpjBR, formatDateBR, maskCpfBR } from '../../utils/format';
 
 const formatCnpj = (value: string) => {
   const digits = value.replace(/\D/g, '').slice(0, 14);
@@ -249,6 +250,7 @@ export const SuperAdminDashboard: React.FC = () => {
             onClick={() => void loadData()}
             className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
             title="Atualizar dados"
+            aria-label="Atualizar dados"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -311,7 +313,8 @@ export const SuperAdminDashboard: React.FC = () => {
                     <Building2 className="w-5 h-5 text-purple-600" />
                     <span className="text-sm font-bold uppercase tracking-wider">Total de Empresas</span>
                   </div>
-                  <div className="text-3xl font-black text-slate-900 dark:text-white">{metrics.totalTenants}</div>
+                  <div className="text-3xl font-black text-slate-900 dark:text-white">{tenants.length}</div>
+                  <p className="text-xs text-slate-500 mt-2">Mesma lista da aba Empresas</p>
                 </div>
                 
                 <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -319,7 +322,8 @@ export const SuperAdminDashboard: React.FC = () => {
                     <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                     <span className="text-sm font-bold uppercase tracking-wider">Empresas Ativas</span>
                   </div>
-                  <div className="text-3xl font-black text-slate-900 dark:text-white">{metrics.activeTenants}</div>
+                  <div className="text-3xl font-black text-slate-900 dark:text-white">{tenants.filter(t => t.status === 'ATIVA').length}</div>
+                  <p className="text-xs text-slate-500 mt-2">Status Ativa na lista de empresas</p>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -336,7 +340,7 @@ export const SuperAdminDashboard: React.FC = () => {
                     <span className="text-sm font-bold uppercase tracking-wider">Provisionamentos</span>
                   </div>
                   <div className="text-3xl font-black text-slate-900 dark:text-white">{metrics.recentProvisionings}</div>
-                  <p className="text-xs text-slate-500 mt-2">Últimos 7 dias</p>
+                  <p className="text-xs text-slate-500 mt-2">Empresas criadas ou atualizadas nos últimos 30 dias</p>
                 </div>
               </div>
             </div>
@@ -346,15 +350,17 @@ export const SuperAdminDashboard: React.FC = () => {
           {activeTab === 'TENANTS' && (
             <div className="space-y-4">
               <div className="relative max-w-md">
-                <Search className="w-5 h-5 absolute left-3 top-3 text-slate-400" />
+                <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
-                  type="text"
+                  type="search"
                   value={tenantSearch}
                   onChange={e => setTenantSearch(e.target.value)}
-                  placeholder="Buscar por nome, CNPJ, email ou ID do CRM..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/30"
-                 inputMode="numeric" />
+                  placeholder="Buscar por nome, CNPJ, e-mail ou código do CRM..."
+                  aria-label="Buscar empresa"
+                  className="w-full pl-11 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/30"
+                />
               </div>
+              <p className="text-xs text-slate-500" role="status">Mostrando {filteredTenants.length} de {tenants.length} empresa{tenants.length === 1 ? '' : 's'}.</p>
 
               <div className="grid gap-4 lg:grid-cols-2">
                 {filteredTenants.map(t => (
@@ -413,46 +419,46 @@ export const SuperAdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span>{t.city}/{t.state} • {t.phone || t.email}</span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button 
                           onClick={() => handleOpenEdit(t)}
-                          className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer"
                           title="Editar empresa"
                         >
-                          <Edit className="w-3.5 h-3.5" />
+                          <Edit className="w-3.5 h-3.5" /> Editar
                         </button>
                         {t.atendoCrmProvisioningStatus !== 'PROVISIONED' && (
                           <button 
                             onClick={() => handleRetryAtendoProvisioning(t)}
                             disabled={isSubmitting}
-                            className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 transition-colors cursor-pointer disabled:opacity-50"
                             title="Reprocessar provisionamento no Atendo CRM"
                           >
-                            <RefreshCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} /> Reprocessar
                           </button>
                         )}
-                        <button onClick={() => handleEnableNotifications(t, false)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações pelo SaaS (em breve)" aria-label="Ativar notificações pelo SaaS (em breve)">
-                          <Bell className="w-3.5 h-3.5" />
+                        <button onClick={() => handleEnableNotifications(t, false)} disabled={isSubmitting} className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações pelo SaaS (em breve)" aria-label="Ativar notificações pelo SaaS (em breve)">
+                          <Bell className="w-3.5 h-3.5" /> Notificações
                         </button>
-                        <button onClick={() => handleEnableNotifications(t, true)} disabled={isSubmitting} className="p-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações com cobrança Asaas (em breve)" aria-label="Ativar notificações com cobrança Asaas (em breve)">
-                          <DollarSign className="w-3.5 h-3.5" />
+                        <button onClick={() => handleEnableNotifications(t, true)} disabled={isSubmitting} className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/40 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 transition-colors cursor-pointer disabled:opacity-50" title="Ativar notificações com cobrança Asaas (em breve)" aria-label="Ativar notificações com cobrança Asaas (em breve)">
+                          <DollarSign className="w-3.5 h-3.5" /> Not. com cobrança
                         </button>
                         <button 
                           onClick={() => handleActivatePlan(t)}
                           disabled={isSubmitting}
-                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
                           title="Ativar plano manualmente"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Ativar plano
                         </button>
                         <button 
                           onClick={() => void handleImpersonate(t)}
-                          className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
                           title="Acessar como empresa"
                         >
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <ExternalLink className="w-3.5 h-3.5" /> Acessar como empresa
                         </button>
                       </div>
                     </div>
@@ -487,7 +493,8 @@ export const SuperAdminDashboard: React.FC = () => {
                 ) : invoices.length === 0 ? (
                   <div className="p-12 text-center text-slate-500 border-t border-slate-100 dark:border-slate-800">
                     <Receipt className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
-                    <p className="text-sm">Nenhuma fatura encontrada no sistema Asaas vinculado.</p>
+                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Nenhuma fatura gerada ainda.</p>
+                    <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed">Faturas só aparecem depois que o Asaas estiver ativado em Configurações &gt; Pagamentos Asaas e uma assinatura gerar cobrança. Com o Asaas desativado, nenhuma fatura é criada — isso é o esperado, não um erro de leitura.</p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -506,12 +513,12 @@ export const SuperAdminDashboard: React.FC = () => {
                           <tr key={inv.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                             <td className="px-4 py-3">
                               <div className="font-bold text-slate-900 dark:text-white">{inv.customerName}</div>
-                              <div className="text-xs text-slate-500">{inv.customerCnpjCpf}</div>
+                              <div className="text-xs text-slate-500">{String(inv.customerCnpjCpf || '').replace(/\D/g, '').length === 11 ? maskCpfBR(inv.customerCnpjCpf) : formatCnpjBR(inv.customerCnpjCpf)}</div>
                             </td>
-                            <td className="px-4 py-3 font-mono font-medium">
-                              R$ {Number(inv.value).toFixed(2).replace('.', ',')}
+                            <td className="px-4 py-3 font-medium">
+                              {formatBRL(inv.value)}
                             </td>
-                            <td className="px-4 py-3">{inv.dueDate || '—'}</td>
+                            <td className="px-4 py-3">{formatDateBR(inv.dueDate)}</td>
                             <td className="px-4 py-3">
                               <span className={`px-2 py-1 rounded-md text-[10px] font-bold ${
                                 inv.status === 'RECEIVED' || inv.status === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-700' :
@@ -523,8 +530,8 @@ export const SuperAdminDashboard: React.FC = () => {
                             </td>
                             <td className="px-4 py-3">
                               {inv.invoiceUrl ? (
-                              <a href={inv.invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center p-1.5 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors">
-                                <ExternalLink className="w-4 h-4" />
+                              <a href={inv.invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors">
+                                <ExternalLink className="w-4 h-4" /> Abrir fatura
                               </a>
                               ) : <span className="text-slate-400">—</span>}
                             </td>

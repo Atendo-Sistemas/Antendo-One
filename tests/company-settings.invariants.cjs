@@ -14,7 +14,8 @@ const server = read('server/api.ts');
 
 assert.match(apiClient, /getAsaasFinancialSummary\(tenantId\?: string\).*encodeURIComponent\(tenantId\)/);
 assert.match(billing, /if \(!tenant\?\.id\)[\s\S]*?setLoading\(false\)/);
-assert.match(help, /SUPER_ADMIN', 'EMPRESA_SUPER_ADMIN', 'ADMIN'\]\.includes\(role\).*return 'ADMIN'/);
+assert.match(help, /role === 'SUPER_ADMIN'\) return 'SUPER_ADMIN'/);
+assert.match(help, /'EMPRESA_SUPER_ADMIN', 'ADMIN'\]\.includes\(role\)\) return 'ADMIN'/);
 assert.match(help, /role === 'MOTORISTA'\) return 'DRIVER'/);
 assert.match(help, /role === 'USUARIO'\) return 'USER'/);
 assert.match(notifications, /mode\?: 'preferences' \| 'freight-alerts'/);

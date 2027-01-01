@@ -1,4 +1,5 @@
-import { operationTypeLabel, paymentMethodLabel, cargoTypeLabel, vehicleTypeLabel, bodyTypeLabel } from '../../utils/labels';
+import { operationTypeLabel, paymentMethodLabel, cargoTypeLabel, vehicleTypeLabel, bodyTypeLabel, freightStatusLabel } from '../../utils/labels';
+import { displayText, fixEncoding, formatBRLOrDash, formatDateBR, formatDateTimeBR, formatKm, formatNumberBR, safeNumber } from '../../utils/format';
 import { useModalA11y } from '../common/useModalA11y';
 import { confirmDialog } from '../common/feedback';
 import React, { useMemo, useState } from 'react';
@@ -16,21 +17,6 @@ interface FreightDetailModalProps {
   isAdmin?: boolean;
 }
 
-const STATUS_LABELS: Record<FreightStatus, string> = {
-  RASCUNHO: 'Rascunho',
-  AGUARDANDO_APROVACAO: 'Aguardando aprovação',
-  APROVADO: 'Aprovado',
-  PUBLICADO: 'Publicado',
-  DISPONIVEL: 'Disponível',
-  RESERVADO: 'Reservado',
-  EM_COLETA: 'Em coleta',
-  COLETADO: 'Coletado',
-  EM_TRANSITO: 'Em trânsito',
-  ENTREGUE: 'Entregue',
-  FINALIZADO: 'Finalizado',
-  CANCELADO: 'Cancelado'
-};
-
 const STATUS_TRANSITIONS: Record<FreightStatus, FreightStatus[]> = {
   RASCUNHO: ['AGUARDANDO_APROVACAO', 'CANCELADO'],
   AGUARDANDO_APROVACAO: ['APROVADO', 'CANCELADO'],
@@ -46,19 +32,12 @@ const STATUS_TRANSITIONS: Record<FreightStatus, FreightStatus[]> = {
   CANCELADO: []
 };
 
-const formatCurrency = (value?: number) =>
-  typeof value === 'number' && Number.isFinite(value)
-    ? value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-    : '—';
-
-const formatDateTime = (value?: string) => {
-  if (!value) return '—';
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('pt-BR');
-};
+const formatCurrency = formatBRLOrDash;
+const formatDateTime = formatDateTimeBR;
 
 const formatAddress = (location: Freight['origin']) =>
-  [location.address, location.number, location.city, location.state].filter(Boolean).join(', ');
+  [location?.address, location?.number, location?.neighborhood, location?.city, location?.state]
+    .map(part => fixEncoding(part).trim()).filter(Boolean).join(', ') || '—';
 
 export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
   freight,
@@ -165,13 +144,13 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  {STATUS_LABELS[currentFreight.status]}
+                  {freightStatusLabel(currentFreight.status)}
                 </span>
                 <span className="text-xs font-mono text-slate-500">#{currentFreight.code}</span>
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">{currentFreight.cargo.description}</h2>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">{displayText(currentFreight.cargo?.description, 'Frete')}</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {currentFreight.tenantName || 'Empresa'} • {operationTypeLabel(currentFreight.operationType || 'CARGA_GERAL')}
+                {displayText(currentFreight.tenantName, 'Empresa')} • {operationTypeLabel(currentFreight.operationType || 'CARGA_GERAL')}
               </p>
             </div>
             <button
@@ -199,14 +178,14 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Origem</p>
                   <p className="text-slate-800 dark:text-slate-200">{formatAddress(currentFreight.origin)}</p>
-                  <p className="text-xs text-slate-500">{currentFreight.origin.date} • {currentFreight.origin.timeWindow || 'Horário livre'}</p>
+                  <p className="text-xs text-slate-500">{formatDateBR(currentFreight.origin?.date)} • {displayText(currentFreight.origin?.timeWindow, 'Horário livre')}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Destino</p>
                   <p className="text-slate-800 dark:text-slate-200">{formatAddress(currentFreight.destination)}</p>
-                  <p className="text-xs text-slate-500">{currentFreight.destination.date} • {currentFreight.destination.timeWindow || 'Horário livre'}</p>
+                  <p className="text-xs text-slate-500">{formatDateBR(currentFreight.destination?.date)} • {displayText(currentFreight.destination?.timeWindow, 'Horário livre')}</p>
                 </div>
-                <p className="text-xs text-slate-500">Distância estimada: {currentFreight.distanceKm || 0} km</p>
+                <p className="text-xs text-slate-500">Distância estimada: {formatKm(currentFreight.distanceKm)}</p>
               </div>
             </section>
 
@@ -217,24 +196,24 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tipo de carga</p>
-                  <p className="text-slate-800 dark:text-slate-200">{cargoTypeLabel(currentFreight.cargo.type)}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{cargoTypeLabel(currentFreight.cargo?.type)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Peso / volumes</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.cargo.weightKg} kg • {currentFreight.cargo.volumeCount} volumes</p>
+                  <p className="text-slate-800 dark:text-slate-200">{formatNumberBR(currentFreight.cargo?.weightKg)} kg • {formatNumberBR(currentFreight.cargo?.volumeCount)} volumes</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Veículo exigido</p>
-                  <p className="text-slate-800 dark:text-slate-200">{vehicleTypeLabel(currentFreight.requirements.vehicleType)}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{vehicleTypeLabel(currentFreight.requirements?.vehicleType)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Carroceria / capacidade</p>
-                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.requirements.bodyTypeRequired === 'OUTRO' ? (currentFreight.requirements.bodyTypeOther || 'Outros') : bodyTypeLabel(currentFreight.requirements.bodyTypeRequired)} • {currentFreight.requirements.minCapacityKg} kg</p>
+                  <p className="text-slate-800 dark:text-slate-200">{currentFreight.requirements?.bodyTypeRequired === 'OUTRO' ? displayText(currentFreight.requirements?.bodyTypeOther, 'Outros') : bodyTypeLabel(currentFreight.requirements?.bodyTypeRequired)} • {formatNumberBR(currentFreight.requirements?.minCapacityKg)} kg</p>
                 </div>
                 {currentFreight.cargo.notes && (
                   <div className="sm:col-span-2">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Observações</p>
-                    <p className="text-slate-800 dark:text-slate-200">{currentFreight.cargo.notes}</p>
+                    <p className="text-slate-800 dark:text-slate-200">{displayText(currentFreight.cargo.notes)}</p>
                   </div>
                 )}
               </div>
@@ -247,28 +226,28 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Valor do frete</p>
-                  <p className="text-slate-800 dark:text-slate-200">{formatCurrency(currentFreight.payment.price)}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{formatCurrency(currentFreight.payment?.price)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pagamento</p>
-                  <p className="text-slate-800 dark:text-slate-200">{paymentMethodLabel(currentFreight.payment.paymentMethod)}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{paymentMethodLabel(currentFreight.payment?.paymentMethod)}</p>
                 </div>
                 {typeof currentFreight.payment.clientRevenue === 'number' && (
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Receita cliente</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Valor cobrado do cliente</p>
                     <p className="text-slate-800 dark:text-slate-200">{formatCurrency(currentFreight.payment.clientRevenue)}</p>
                   </div>
                 )}
                 {typeof currentFreight.payment.driverCost === 'number' && (
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Repasse motorista</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Valor a pagar ao motorista</p>
                     <p className="text-slate-800 dark:text-slate-200">{formatCurrency(currentFreight.payment.driverCost)}</p>
                   </div>
                 )}
                 {currentFreight.payment.notes && (
                   <div className="sm:col-span-2">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Observações financeiras</p>
-                    <p className="text-slate-800 dark:text-slate-200">{currentFreight.payment.notes}</p>
+                    <p className="text-slate-800 dark:text-slate-200">{displayText(currentFreight.payment.notes)}</p>
                   </div>
                 )}
               </div>
@@ -282,18 +261,18 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Motorista</p>
-                    <p className="text-slate-800 dark:text-slate-200">{currentFreight.assignedDriverName || 'Não atribuído'}</p>
+                    <p className="text-slate-800 dark:text-slate-200">{displayText(currentFreight.assignedDriverName, 'Não atribuído')}</p>
                   </div>
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Veículo</p>
-                    <p className="text-slate-800 dark:text-slate-200">{currentFreight.assignedVehiclePlate || currentFreight.assignedVehicleModel || 'Não atribuído'}</p>
+                    <p className="text-slate-800 dark:text-slate-200">{displayText(currentFreight.assignedVehiclePlate || currentFreight.assignedVehicleModel, 'Não atribuído')}</p>
                   </div>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Última posição</p>
                   <p className="text-slate-800 dark:text-slate-200">
-                    {currentFreight.currentLocation
-                      ? `${currentFreight.currentLocation.lat.toFixed(5)}, ${currentFreight.currentLocation.lng.toFixed(5)}`
+                    {currentFreight.currentLocation && safeNumber(currentFreight.currentLocation.lat) !== null && safeNumber(currentFreight.currentLocation.lng) !== null
+                      ? `${formatNumberBR(currentFreight.currentLocation.lat, 5)}, ${formatNumberBR(currentFreight.currentLocation.lng, 5)}`
                       : 'Sem posição GPS registrada'}
                   </p>
                   <p className="text-xs text-slate-500">
@@ -305,12 +284,6 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Link público</p>
                     <p className="text-slate-800 dark:text-slate-200">{trackingEnabled ? 'Ativo' : 'Bloqueado'}</p>
                   </div>
-                  {currentFreight.requestedBudgetId && (
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Orçamento vinculado</p>
-                      <p className="text-slate-800 dark:text-slate-200">{currentFreight.requestedBudgetId}</p>
-                    </div>
-                  )}
                 </div>
               </div>
             </section>
@@ -330,11 +303,11 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                   .map((entry, index) => (
                     <div key={`${entry.timestamp}-${index}`} className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/60">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-800 dark:text-slate-100">{STATUS_LABELS[entry.status]}</p>
+                        <p className="font-semibold text-slate-800 dark:text-slate-100">{freightStatusLabel(entry.status)}</p>
                         <p className="text-xs text-slate-500">{formatDateTime(entry.timestamp)}</p>
                       </div>
-                      <p className="text-xs text-slate-500">{entry.changedByName}</p>
-                      {entry.notes && <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{entry.notes}</p>}
+                      <p className="text-xs text-slate-500">{displayText(entry.changedByName, '')}</p>
+                      {entry.notes && <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{displayText(entry.notes)}</p>}
                     </div>
                   ))
               )}
@@ -392,7 +365,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                 >
                   <option value="">Selecionar motorista para aceite interno</option>
                   {drivers.filter(driver => driver.status !== 'INATIVO').map(driver => (
-                    <option key={driver.id} value={driver.id}>{driver.name}{driver.city ? ` — ${driver.city}/${driver.state || ''}` : ''}</option>
+                    <option key={driver.id} value={driver.id}>{displayText(driver.name)}{driver.city ? ` — ${displayText(driver.city)}/${displayText(driver.state, '')}` : ''}</option>
                   ))}
                 </select>
                 <button
@@ -420,7 +393,7 @@ export const FreightDetailModal: React.FC<FreightDetailModalProps> = ({
                       className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 disabled:opacity-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
                     >
                       {pendingAction === `status:${status}` ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
-                      {status === 'APROVADO' ? 'Aprovar frete' : status === 'PUBLICADO' && currentFreight.status === 'APROVADO' ? 'Publicar frete' : STATUS_LABELS[status]}
+                      {status === 'APROVADO' ? 'Aprovar frete' : status === 'PUBLICADO' && currentFreight.status === 'APROVADO' ? 'Publicar frete' : freightStatusLabel(status)}
                     </button>
                   ))}
                 </div>

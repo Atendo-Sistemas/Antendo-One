@@ -25,7 +25,7 @@ export const CepLookupField: React.FC<CepLookupFieldProps> = ({ value = '', onCh
     try {
       const data = await publicTrackingApi.lookupCep(cep);
       onFound(data);
-      setMessage('Endereço encontrado. Confira o número e selecione/ajuste a sugestão se necessário.');
+      setMessage('Endereço encontrado e preenchido no formulário. Nada foi salvo: confira o número antes de salvar.');
     } catch (error: any) {
       setMessage(userFacingError(error, 'Não foi possível consultar o endereço informado.'));
     } finally {
@@ -47,8 +47,8 @@ export const CepLookupField: React.FC<CepLookupFieldProps> = ({ value = '', onCh
           className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2"
           aria-label="CEP"
         />
-        <button type="button" onClick={() => void lookup()} disabled={loading || cep.length !== 8} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 font-bold text-indigo-700 disabled:opacity-50" title="Pesquisar endereço pelo CEP">
-          <Search className="h-3.5 w-3.5" /> {loading ? 'Buscando…' : 'Buscar CEP'}
+        <button type="button" onClick={() => void lookup()} disabled={loading || cep.length !== 8} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 font-bold text-indigo-700 disabled:opacity-50" title="Consultar endereço pelo CEP (só preenche o formulário, não salva)">
+          <Search className="h-3.5 w-3.5" /> {loading ? 'Consultando…' : 'Consultar CEP'}
         </button>
       </div>
       {message && <p className="mt-1 text-[10px] font-medium text-slate-500">{message}</p>}

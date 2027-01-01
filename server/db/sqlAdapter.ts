@@ -28,7 +28,18 @@ export class SqlAdapter {
     port: parseInt(process.env.DB_PORT || '5432', 10),
     database: process.env.DB_NAME || 'elolog',
     username: process.env.DB_USER || 'elolog_user',
-    password: process.env.DB_PASSWORD || '',
+    // DB_PASSWORD_FILE (Docker secret) tem precedência: a senha da role
+    // de runtime não precisa viver em claro na spec do serviço.
+    password: (() => {
+      const file = process.env.DB_PASSWORD_FILE;
+      if (file) {
+        let secret = '';
+        try { secret = fs.readFileSync(file, 'utf8').trim(); } catch { secret = ''; }
+        if (!secret) throw new Error('DB_PASSWORD_FILE definido mas ilegível ou vazio: verifique o secret montado.');
+        return secret;
+      }
+      return process.env.DB_PASSWORD || '';
+    })(),
     ssl: process.env.DB_SSL === 'true',
     autoMigrate: true,
     connectionStatus: 'UNCONFIGURED'

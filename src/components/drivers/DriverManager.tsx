@@ -1,4 +1,5 @@
 import { linkStatusLabel } from '../../utils/labels';
+import { dedupeById, displayText, formatCnpjBR, formatDateBR, formatPhoneBR, maskCpfBR } from '../../utils/format';
 import { confirmDialog } from '../common/feedback';
 import React, { useEffect, useState } from 'react';
 import { api, clientApi } from '../../services/api';
@@ -107,7 +108,7 @@ export const DriverManager: React.FC = () => {
     setLoading(true);
     try {
       const d = await api.getDrivers();
-      setDrivers(d);
+      setDrivers(dedupeById(Array.isArray(d) ? d : []));
       if (isSuperAdmin) {
         const [links, tenantList] = await Promise.all([api.getDriverCompanyLinks(), api.getTenants()]);
         setCompanyLinks(links);
@@ -256,7 +257,7 @@ export const DriverManager: React.FC = () => {
 
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/20 p-4 text-sm text-red-700 dark:text-red-300 shadow-sm flex items-start gap-2"><ShieldAlert className="w-5 h-5 shrink-0" /> {error}</div>}
       {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900/30 dark:bg-emerald-950/20 p-4 text-sm text-emerald-700 dark:text-emerald-300 shadow-sm flex items-start gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" /> {success}</div>}
-      {lookupResult && <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900/30 dark:bg-blue-950/20 p-4 text-sm text-blue-900 dark:text-blue-100 shadow-sm"><div className="font-bold">Cadastro global encontrado</div><div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><span>Nome: <strong>{lookupResult.name}</strong></span><span>Telefone: <strong>{lookupResult.phone || '--'}</strong></span><span>CPF: <strong>{lookupResult.cpf || '--'}</strong></span><span>CNH: <strong>{lookupResult.cnh || '--'}</strong></span><span>E-mail: <strong>{lookupResult.email || '--'}</strong></span><span>Endereço: <strong>{lookupResult.address || '--'}</strong></span><span>Cidade/UF: <strong>{lookupResult.city || '--'}/{lookupResult.state || '--'}</strong></span><span>Validade CNH: <strong>{lookupResult.cnhExpiresAt || '--'}</strong></span></div><div className="mt-2 text-[11px] text-blue-700 dark:text-blue-300">Esses são dados cadastrais globais. Anotações e arquivos permanecem exclusivos desta empresa.</div></div>}
+      {lookupResult && <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900/30 dark:bg-blue-950/20 p-4 text-sm text-blue-900 dark:text-blue-100 shadow-sm"><div className="font-bold">Cadastro global encontrado</div><div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><span>Nome: <strong>{displayText(lookupResult.name)}</strong></span><span>Telefone: <strong>{formatPhoneBR(lookupResult.phone)}</strong></span><span>CPF: <strong>{maskCpfBR(lookupResult.cpf)}</strong></span><span>CNH: <strong>{lookupResult.cnh || '--'}</strong></span><span>E-mail: <strong>{lookupResult.email || '--'}</strong></span><span>Endereço: <strong>{lookupResult.address || '--'}</strong></span><span>Cidade/UF: <strong>{displayText(lookupResult.city)}/{displayText(lookupResult.state)}</strong></span><span>Validade CNH: <strong>{formatDateBR(lookupResult.cnhExpiresAt)}</strong></span></div><div className="mt-2 text-[11px] text-blue-700 dark:text-blue-300">Esses são dados cadastrais globais. Anotações e arquivos permanecem exclusivos desta empresa.</div></div>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         {/* Left Column: List */}
@@ -288,15 +289,15 @@ export const DriverManager: React.FC = () => {
                       <div className="flex justify-between items-start gap-4">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <h3 className="font-extrabold text-slate-900 dark:text-white truncate">{driver.name}</h3>
+                            <h3 className="font-extrabold text-slate-900 dark:text-white truncate">{displayText(driver.name)}</h3>
                             {driver.systemLocked && <Lock className="w-3.5 h-3.5 text-slate-400" title="Cadastro bloqueado pelo sistema (Demo)" />}
                           </div>
                           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                            <span className="flex items-center gap-1 shrink-0"><MapPin className="w-3 h-3" /> {driver.city}/{driver.state}</span>
-                            <span className="shrink-0">{driver.phone}</span>
-                            {driver.cpf && <span className="shrink-0 font-medium font-mono text-slate-600 dark:text-slate-400">CPF: {driver.cpf}</span>}
+                            <span className="flex items-center gap-1 shrink-0"><MapPin className="w-3 h-3" /> {displayText(driver.city)}/{displayText(driver.state)}</span>
+                            <span className="shrink-0">{formatPhoneBR(driver.phone)}</span>
+                            {driver.cpf && <span className="shrink-0 font-medium font-mono text-slate-600 dark:text-slate-400">CPF: {maskCpfBR(driver.cpf)}</span>}
                           </div>
-                          {isSuperAdmin && <div className="mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] text-slate-600 dark:bg-slate-950/50 dark:text-slate-300"><strong>Empresas vinculadas:</strong> {companyLinks.filter(link => link.driverId === driver.id && link.scope === 'EMPRESA').map(link => `${link.tenantName || link.tenantId} (${link.status})`).join(', ') || 'Nenhuma'}</div>}
+                          {isSuperAdmin && <div className="mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] text-slate-600 dark:bg-slate-950/50 dark:text-slate-300"><strong>Empresas vinculadas:</strong> {companyLinks.filter(link => link.driverId === driver.id && link.scope === 'EMPRESA').map(link => `${displayText(link.tenantName, 'Empresa')} (${linkStatusLabel(link.status)})`).join(', ') || 'Nenhuma'}</div>}
                         </div>
                         <div className="flex flex-col gap-1.5 shrink-0">
                           <button onClick={() => handleEdit(driver)} className="px-3 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-200 dark:hover:bg-emerald-800/40 cursor-pointer transition-colors">Editar Perfil</button>
@@ -452,7 +453,7 @@ export const DriverManager: React.FC = () => {
             <form onSubmit={saveManualLink} className="space-y-5 p-6">
               {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</div>}
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200">O vínculo e as decisões dessa empresa serão armazenados separadamente. Outras empresas não terão seus dados internos alterados.</div>
-              <label><span className="field-label">Empresa de destino <b>*</b></span><select required value={linkTenantId} onChange={event => setLinkTenantId(event.target.value)} className="form-control"><option value="">Selecione uma empresa</option>{tenants.filter(tenant => companyLinks.find(link => link.driverId === linkingDriver.id && link.tenantId === tenant.id && link.scope === 'EMPRESA')?.status !== 'APROVADO').map(tenant => { const existingLink = companyLinks.find(link => link.driverId === linkingDriver.id && link.tenantId === tenant.id && link.scope === 'EMPRESA'); return <option key={tenant.id} value={tenant.id}>{tenant.name} — {tenant.cnpj || tenant.id}{existingLink?.status ? ` (${linkStatusLabel(existingLink.status)})` : ''}</option>; })}</select><span className="mt-1 block text-[11px] text-slate-500">Empresas com vínculo pendente ou bloqueado permanecem disponíveis para reanálise e reativação.</span></label>
+              <label><span className="field-label">Empresa de destino <b>*</b></span><select required value={linkTenantId} onChange={event => setLinkTenantId(event.target.value)} className="form-control"><option value="">Selecione uma empresa</option>{tenants.filter(tenant => companyLinks.find(link => link.driverId === linkingDriver.id && link.tenantId === tenant.id && link.scope === 'EMPRESA')?.status !== 'APROVADO').map(tenant => { const existingLink = companyLinks.find(link => link.driverId === linkingDriver.id && link.tenantId === tenant.id && link.scope === 'EMPRESA'); return <option key={tenant.id} value={tenant.id}>{displayText(tenant.name)} — {formatCnpjBR(tenant.cnpj)}{existingLink?.status ? ` (${linkStatusLabel(existingLink.status)})` : ''}</option>; })}</select><span className="mt-1 block text-[11px] text-slate-500">Empresas com vínculo pendente ou bloqueado permanecem disponíveis para reanálise e reativação.</span></label>
               <div className="flex justify-end gap-3 border-t border-slate-100 pt-5 dark:border-slate-800"><button type="button" onClick={() => setLinkingDriver(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">Cancelar</button><button type="submit" disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-black text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer">{saving ? 'Vinculando...' : 'Criar ou reativar vínculo aprovado'}</button></div>
             </form>
           </div>
